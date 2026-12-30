@@ -1,0 +1,13 @@
+.git
+.github
+.dockerignore
+.env*
+data/
+**/*.db*
+*.test
+bin/
+docs/
+tests/
+/prodashboard
+README.md
+CLAUDE.md

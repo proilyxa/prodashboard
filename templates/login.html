@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · ProDashboard</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="apple-touch-icon" href="/static/icon-256.png">
+  <link rel="stylesheet" href="/static/app.css">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("theme"); } catch (e) { }
+      if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
+    })();
+  </script>
+</head>
+<body class="login-page">
+  <svg class="login-chart" viewBox="0 0 1200 320" preserveAspectRatio="none" aria-hidden="true">
+    <path class="login-area" d="M0 250 C80 235 120 170 200 180 S330 260 420 215 S560 95 650 120 S800 235 890 190 S1060 60 1200 85 V320 H0Z"/>
+    <path class="login-line" d="M0 250 C80 235 120 170 200 180 S330 260 420 215 S560 95 650 120 S800 235 890 190 S1060 60 1200 85"/>
+    <path class="login-line login-line-2" d="M0 285 C110 280 170 235 270 245 S430 295 530 270 S700 200 800 225 S980 280 1200 200"/>
+  </svg>
+  <main class="login-card">
+    <img src="/static/icon.svg" alt="" width="56" height="56">
+    <h1>ProDashboard</h1>
+    <form id="login" method="post" action="/api/auth/login" novalidate>
+      <input type="text" name="username" autocomplete="username" value="prodashboard" hidden>
+      <label for="password">Password</label>
+      <div class="login-field">
+        <input type="password" id="password" name="password" autocomplete="current-password" autofocus required aria-describedby="login-error">
+        <button type="button" id="reveal" aria-label="Show password" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="reveal-slash" d="M4 20 20 4"/></svg>
+        </button>
+      </div>
+      <p class="field-error" id="login-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="submit">Log in</button>
+    </form>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>

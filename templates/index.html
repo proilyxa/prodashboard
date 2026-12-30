@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProDashboard</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="apple-touch-icon" href="/static/icon-256.png">
+  <link rel="stylesheet" href="/static/uplot.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <!-- Set before the first paint: otherwise a reload on another tab flashes Overview. -->
+  <script>
+    (function () {
+      var root = document.documentElement, h = location.hash.slice(1).split("/"), t = null;
+      root.dataset.tab = ["cpu", "processes", "vms", "energy", "health", "settings"].indexOf(h[0]) >= 0 ? h[0] : "overview";
+      root.dataset.settings = ["data", "gpus", "energy", "power", "about"].indexOf(h[1]) >= 0 ? h[1] : "general";
+      try { t = localStorage.getItem("theme"); } catch (e) { }
+      if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      root.dataset.theme = t === "light" ? "light" : "dark";
+      root.classList.add("booting");
+      setTimeout(function () { root.classList.remove("booting"); }, 3000);
+    })();
+  </script>
+</head>
+<body class="loading">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19L12 3.5zM12 10v4.5M12 17.2v.1"/></symbol>
+    <symbol id="i-critical" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2v.1"/></symbol>
+    <symbol id="i-usb" viewBox="0 0 24 24"><path d="M8 10V3h8v7M6 10h12v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9zM10.8 6.4v.1M13.2 6.4v.1"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.7L16 9.5"/></symbol>
+  </svg>
+  <div class="offline-banner" id="offline-banner" role="status"><svg class="icon"><use href="#i-warning"/></svg>Connection lost, reconnecting…</div>
+  <header>
+    <h1><span class="live-dot" id="live-dot"></span>ProDashboard</h1>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" data-tab="overview" type="button" role="tab" aria-selected="false">Overview</button>
+      <button class="tab" data-tab="cpu" type="button" role="tab" aria-selected="false">CPU</button>
+      <button class="tab" data-tab="processes" type="button" role="tab" aria-selected="false">Processes</button>
+      <button class="tab" data-tab="vms" type="button" role="tab" aria-selected="false" hidden>VMs</button>
+      <button class="tab" data-tab="energy" type="button" role="tab" aria-selected="false">Energy</button>
+      <button class="tab" data-tab="health" type="button" role="tab" aria-selected="false">Health<span class="tab-badge" id="health-badge" hidden></span></button>
+      <button class="tab" data-tab="settings" type="button" role="tab" aria-selected="false">Settings</button>
+    </nav>
+    <button id="theme-toggle" class="theme-toggle" type="button" title="Switch between light and dark" aria-label="Switch between light and dark"><svg class="icon icon-moon"><use href="#i-moon"/></svg><svg class="icon icon-sun"><use href="#i-sun"/></svg></button>
+  </header>
+
+  <main>
+    <div id="overview-section" class="tab-panel">
+    <section class="server" id="server-section" style="display:none">
+      <h2>Server</h2>
+      <div class="card info-card">
+        <dl class="info-grid">
+          <div><dt>OS</dt><dd id="host-os">—</dd></div>
+          <div><dt>Kernel</dt><dd id="host-kernel">—</dd></div>
+          <div><dt>CPU</dt><dd id="host-cpu">—</dd></div>
+          <div><dt>Uptime</dt><dd id="host-uptime">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="cards" id="overview-cards">
+      <div class="card" id="card-cpu">
+        <div class="card-title">CPU</div>
+        <div class="big"><span id="cpu-pct">—</span><span class="unit">%</span></div>
+        <div class="card-rows">
+          <div class="net-bar card-bar"><i id="cpu-bar" class="k-cpu"></i></div>
+          <div class="net-line" id="cpu-temp-row" hidden><span class="row-k">Temp</span><span class="net-val" id="cpu-temp">—</span></div>
+        </div>
+      </div>
+
+      <div class="card accent" id="card-power">
+        <div class="card-title"><span class="live-dot"></span>Power</div>
+        <div class="big"><span id="power-total">—</span><span class="unit">W</span></div>
+        <div class="sub power-parts" id="power-parts"></div>
+      </div>
+
+      <div class="card" id="card-mem">
+        <div class="card-title">RAM</div>
+        <div class="big"><span id="mem-pct">—</span><span class="unit">%</span></div>
+        <div class="card-rows">
+          <div class="net-bar card-bar"><i id="mem-bar" class="k-mem"></i></div>
+          <div class="net-line"><span class="row-k">Used</span><span class="net-val" id="mem-used">—</span></div>
+          <div class="net-line" id="mem-speed-row" hidden><span class="row-k">Speed</span><span class="net-val" id="mem-speed">—</span></div>
+          <div class="net-line" id="mem-temp-row" hidden><span class="row-k">Temp</span><span class="net-val" id="mem-temp">—</span></div>
+        </div>
+      </div>
+
+      <div class="card" id="card-net">
+        <div class="card-title">Network</div>
+        <div class="net-rows">
+          <div class="net-row">
+            <div class="net-line"><span class="net-dir down">↓ Download</span><span class="net-val" id="net-rx">—</span></div>
+            <div class="net-bar"><i id="net-rx-bar" class="down"></i></div>
+          </div>
+          <div class="net-row">
+            <div class="net-line"><span class="net-dir up">↑ Upload</span><span class="net-val" id="net-tx">—</span></div>
+            <div class="net-bar"><i id="net-tx-bar" class="up"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <a class="card energy-card" id="card-energy" href="#energy" hidden>
+        <div class="card-title">Energy today</div>
+        <div class="big"><span id="energy-today">—</span><span class="unit">kWh</span></div>
+        <div class="card-rows">
+          <div class="net-line" id="energy-today-cost-row" hidden><span class="row-k">Cost</span><span class="net-val" id="energy-today-cost"></span></div>
+          <div class="net-line"><span class="row-k">This month</span><span class="net-val" id="energy-month">—</span></div>
+          <div class="net-line" id="energy-month-cost-row" hidden><span class="row-k">Month cost</span><span class="net-val" id="energy-month-cost"></span></div>
+        </div>
+      </a>
+
+      <div class="card counter-card" id="card-counter" style="display:none">
+        <div class="card-title"><span class="live-dot"></span>Counter</div>
+        <div class="big"><span id="counter-kwh">—</span><span class="unit">kWh</span></div>
+        <div class="counter-cost" id="counter-cost"></div>
+        <div class="sub counter-since" id="counter-since"></div>
+        <div class="counter-actions">
+          <button type="button" class="counter-btn" id="counter-toggle" aria-expanded="false" aria-controls="counter-parts">By component</button>
+          <button type="button" class="counter-btn counter-reset" id="counter-reset">Reset</button>
+        </div>
+        <div class="counter-parts" id="counter-parts" hidden></div>
+      </div>
+    </section>
+
+    <section class="gpu" id="gpu-section" style="display:none">
+      <h2>GPU</h2>
+      <div class="cards" id="gpu-cards"></div>
+    </section>
+
+    <section class="storage">
+      <h2>Storage</h2>
+      <div class="table-scroll table-card"><table id="storage-table">
+        <thead><tr><th>Disk</th><th>Device</th><th>Usage</th><th>Temp</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+
+    <section class="history">
+      <div class="history-head">
+        <h2>History</h2>
+        <div class="history-tabs">
+          <div class="modes">
+            <button data-mode="avg" class="active">Avg</button>
+            <button data-mode="peak">Peak</button>
+          </div>
+          <div id="history-period"><div class="ranges-wrap">
+            <div class="ranges">
+              <button data-range="1h" class="active">1h</button>
+              <button data-range="24h">24h</button>
+              <button data-range="7d">7d</button>
+              <button data-range="period" title="Any period within the retained history" aria-haspopup="dialog" aria-controls="period-form">Period</button>
+            </div>
+            <form id="period-form" class="period-pop" hidden novalidate role="dialog" aria-label="Choose a period">
+              <div class="cal-head">
+                <button type="button" class="cal-nav" id="cal-prev" aria-label="Previous month">&#8249;</button>
+                <div class="cal-title" id="cal-title" aria-live="polite"></div>
+                <button type="button" class="cal-nav" id="cal-next" aria-label="Next month">&#8250;</button>
+              </div>
+              <div class="cal-wds" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+              <div class="cal-grid" id="cal-grid" role="grid" aria-label="Days"></div>
+              <div class="cal-summary" id="cal-summary" aria-live="polite"></div>
+              <div class="cal-times">
+                <label>From <input type="text" id="period-time-from" inputmode="numeric" maxlength="5" placeholder="HH:MM" autocomplete="off" aria-label="Start time, HH:MM"></label>
+                <label>To <input type="text" id="period-time-to" inputmode="numeric" maxlength="5" placeholder="HH:MM" autocomplete="off" aria-label="End time, HH:MM"></label>
+                <span class="cal-legend"><i class="cal-dot"></i>has data</span>
+              </div>
+              <div class="field-error" id="period-error" role="alert"></div>
+              <div class="cal-actions">
+                <button type="button" id="period-reset" class="period-reset" title="Clear dates and go back to the last hour (Esc)">Reset</button>
+                <button type="submit">Show</button>
+              </div>
+            </form>
+          </div></div>
+        </div>
+      </div>
+      <div id="cpu-history" class="chart-box">
+        <div class="chart-switch" id="cpu-metric" role="group" aria-label="CPU metric">
+          <button type="button" data-cpu-metric="pct" class="active">%</button>
+          <button type="button" data-cpu-metric="temp">°C</button>
+          <button type="button" data-cpu-metric="watts">W</button>
+        </div>
+        <div id="chart-cpu" class="chart"></div>
+      </div>
+      <div id="power-history" class="chart-box">
+        <div class="chart-switch" id="power-view" role="group" aria-label="Power view">
+          <button type="button" data-power-view="stacked" class="active">Stacked</button>
+          <button type="button" data-power-view="total">Total</button>
+          <button type="button" data-power-view="disks" hidden>Disks</button>
+        </div>
+        <div id="chart-power" class="chart"></div>
+      </div>
+      <div id="gpu-history" class="chart-box" hidden>
+        <div class="chart-switch" id="gpu-metric" role="group" aria-label="GPU metric">
+          <button type="button" data-gpu-metric="watts" class="active">W</button>
+          <button type="button" data-gpu-metric="temp">°C</button>
+          <button type="button" data-gpu-metric="util">%</button>
+        </div>
+        <div id="chart-gpu" class="chart"></div>
+      </div>
+      <div id="chart-ram" class="chart"></div>
+      <div id="chart-net" class="chart"></div>
+    </section>
+
+    </div>
+
+    <section id="vms-section" class="tab-panel">
+      <h2>Virtual machines</h2>
+      <p id="vms-status" class="hint" role="status" hidden></p>
+      <div id="vms-body"></div>
+    </section>
+
+    <section class="energy tab-panel" id="energy-section">
+      <div class="history-head">
+        <h2>Energy</h2>
+        <div class="history-tabs" id="energy-period"></div>
+      </div>
+      <div class="energy-tiles" id="energy-tiles"></div>
+      <p class="energy-hint" id="energy-hint" hidden>No tariff set: only kWh are counted. Set the price per kWh in <a href="#settings/energy">Settings</a>.</p>
+      <div class="energy-table-wrap">
+        <table class="energy-table" id="energy-breakdown">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <h2 class="energy-months-title">Months</h2>
+      <div class="energy-table-wrap">
+        <table class="energy-table" id="energy-months">
+          <thead><tr><th>Month</th><th></th><th class="num">kWh</th><th class="num">Cost</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="cpu-section" class="tab-panel">
+      <section class="cards" id="cpu-summary">
+        <div class="card"><div class="card-title">CPU Load</div>
+          <div class="big"><span id="cpu2-load">—</span><span class="unit">%</span></div></div>
+        <div class="card"><div class="card-title">Temperature</div>
+          <div class="big"><span id="cpu2-temp">—</span><span class="unit">°C</span></div></div>
+        <div class="card accent"><div class="card-title">Power</div>
+          <div class="big"><span id="cpu2-watts">—</span><span class="unit">W</span></div></div>
+        <div class="card"><div class="card-title">Max Freq</div>
+          <div class="big"><span id="cpu2-freq">—</span><span class="unit">GHz</span></div></div>
+      </section>
+
+      <section class="cores" id="cores-section">
+        <h2>Cores</h2>
+        <div id="cores-groups"></div>
+      </section>
+
+      <section class="gpu" id="cpu-gpu-section" style="display:none">
+        <h2>GPU</h2>
+        <div class="cards" id="cpu-gpu-cards"></div>
+      </section>
+
+      <section class="ram-live" id="cpu-ram-section">
+        <h2>RAM</h2>
+        <div class="card ram-card">
+          <div class="sub"><span id="ram2-pct">—</span>%
+            · <span id="ram2-used">—</span> / <span id="ram2-total">—</span>
+            <span id="ram2-speed"></span></div>
+          <canvas class="spark wide" id="spark-ram2" width="1000" height="120"></canvas>
+        </div>
+      </section>
+    </section>
+
+    <section id="processes-section" class="tab-panel">
+      <section class="cards" id="proc-summary">
+        <div class="card">
+          <div class="card-title">CPU</div>
+          <div class="big"><span id="proc-cpu-pct">—</span><span class="unit">%</span></div>
+          <div class="card-rows">
+            <div class="net-bar card-bar"><i id="proc-cpu-bar" class="k-cpu"></i></div>
+            <div class="net-line" id="proc-cpu-temp-row" hidden><span class="row-k">Temp</span><span class="net-val" id="proc-cpu-temp">—</span></div>
+          </div>
+        </div>
+        <div class="card accent">
+          <div class="card-title"><span class="live-dot"></span>Power</div>
+          <div class="big"><span id="proc-power-total">—</span><span class="unit">W</span></div>
+          <div class="sub power-parts" id="proc-power-parts"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">RAM</div>
+          <div class="big"><span id="proc-mem-pct">—</span><span class="unit">%</span></div>
+          <div class="card-rows">
+            <div class="net-bar card-bar"><i id="proc-mem-bar" class="k-mem"></i></div>
+            <div class="net-line"><span class="row-k">Used</span><span class="net-val" id="proc-mem-used">—</span></div>
+            <div class="net-line" id="proc-mem-speed-row" hidden><span class="row-k">Speed</span><span class="net-val" id="proc-mem-speed">—</span></div>
+            <div class="net-line" id="proc-mem-temp-row" hidden><span class="row-k">Temp</span><span class="net-val" id="proc-mem-temp">—</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Network</div>
+          <div class="net-rows">
+            <div class="net-row">
+              <div class="net-line"><span class="net-dir down">↓ Download</span><span class="net-val" id="proc-net-rx">—</span></div>
+              <div class="net-bar"><i id="proc-net-rx-bar" class="down"></i></div>
+            </div>
+            <div class="net-row">
+              <div class="net-line"><span class="net-dir up">↑ Upload</span><span class="net-val" id="proc-net-tx">—</span></div>
+              <div class="net-bar"><i id="proc-net-tx-bar" class="up"></i></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="gpu" id="proc-gpu-section" style="display:none">
+        <h2>GPU</h2>
+        <div class="cards" id="proc-gpu-cards"></div>
+      </section>
+
+      <section class="processes">
+        <div class="proc-head">
+          <h2>Top processes</h2>
+          <input id="proc-search" type="search" placeholder="Search processes…" autocomplete="off" aria-label="Search processes">
+        </div>
+        <div class="table-scroll table-card"><table id="proc-table">
+          <thead><tr>
+            <th class="sortable" tabindex="0" data-sort="name">Process</th>
+            <th class="sortable" tabindex="0" data-sort="cpu">CPU %</th>
+            <th class="sortable" tabindex="0" data-sort="ram">RAM</th>
+            <th class="sortable" tabindex="0" data-sort="read" title="Disk read, bytes actually read from block devices">Read</th>
+            <th class="sortable" tabindex="0" data-sort="write" title="Disk write, bytes sent to block devices (page cache flushes by the kernel are not counted)">Write</th>
+            <th title="Cores the process may run on (affinity of all its threads)">Cores</th>
+            <th>PID</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+    </section>
+
+    <section id="health-section" class="tab-panel">
+      <div class="health-head" id="health-head"><h2>Health</h2></div>
+      <div class="group" id="health-list"></div>
+    </section>
+
+    <section id="settings-section" class="tab-panel">
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Settings sections">
+          <a href="#settings/general" data-panel="general">General</a>
+          <a href="#settings/data" data-panel="data">Data</a>
+          <a href="#settings/gpus" data-panel="gpus">GPUs</a>
+          <a href="#settings/energy" data-panel="energy">Energy</a>
+          <a href="#settings/power" data-panel="power">Power estimate</a>
+          <a href="#settings/about" data-panel="about">About</a>
+        </nav>
+        <form id="settings-form" class="settings" novalidate>
+
+          <div class="settings-panel" data-panel="general">
+            <h2>General</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-timezone">Time zone</label>
+                  <div class="hint">All times on the page, day boundaries for energy and the night tariff</div>
+                </div>
+                <div class="field-control">
+                  <select id="set-timezone" data-field="timezone"></select>
+                  <button type="button" id="tz-browser" class="btn btn-small">Use browser's</button>
+                  <div class="field-error" data-error-for="timezone"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <span class="field-label" id="theme-label">Theme</span>
+                  <div class="hint">Saved in this browser and applied at once</div>
+                </div>
+                <div class="field-control">
+                  <div class="segmented" id="theme-choice" role="group" aria-labelledby="theme-label">
+                    <button type="button" data-theme-choice="dark">Dark</button>
+                    <button type="button" data-theme-choice="light">Light</button>
+                    <button type="button" data-theme-choice="system">System</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <h2>Access</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <span class="field-label">Password</span>
+                  <div class="hint" id="password-hint"></div>
+                </div>
+                <div class="field-control">
+                  <button type="button" class="btn btn-small btn-danger" id="password-remove" hidden>Remove</button>
+                  <button type="button" class="btn btn-small" id="password-set">Set password</button>
+                </div>
+              </div>
+              <div class="field" data-with-password hidden>
+                <div class="field-text">
+                  <label for="set-session_days">Stay logged in</label>
+                  <div class="hint">Counted from the login. A shorter time also ends older sessions</div>
+                </div>
+                <div class="field-control">
+                  <select id="set-session_days" data-field="session_days">
+                    <option value="1">1 day</option>
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365">1 year</option>
+                    <option value="0">Forever</option>
+                  </select>
+                  <div class="field-error" data-error-for="session_days"></div>
+                </div>
+              </div>
+              <div class="field" data-with-password hidden>
+                <div class="field-text">
+                  <span class="field-label">This browser</span>
+                  <div class="hint">Other browsers stay logged in</div>
+                </div>
+                <div class="field-control"><button type="button" class="btn btn-small" id="logout">Log out</button></div>
+              </div>
+            </div>
+            <h2>Virtual machines</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-vm_tab">VMs tab</label>
+                  <div class="hint">Which CPU cores each QEMU/KVM machine is pinned to, and whether it waits for them. Read only while the tab is open. Off: nothing is read</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-vm_tab" data-field="vm_tab"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="data">
+            <h2>Collection</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-sample_interval_sec">Metrics interval</label>
+                  <div class="hint">How often load, temperature and power are read; 1–60 s</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-sample_interval_sec" data-field="sample_interval_sec" min="1" max="60" step="1"><span>s</span></span>
+                  <div class="field-error" data-error-for="sample_interval_sec"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-process_interval_sec">Process list interval</label>
+                  <div class="hint">Used only while the Processes tab is open; 0.5–60 s</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-process_interval_sec" data-field="process_interval_sec" min="0.5" max="60" step="0.1"><span>s</span></span>
+                  <div class="field-error" data-error-for="process_interval_sec"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-process_count">Processes to show</label>
+                  <div class="hint">Rows in the process table; 1–200</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-process_count" data-field="process_count" min="1" max="200" step="1"><span>rows</span></span>
+                  <div class="field-error" data-error-for="process_count"></div>
+                </div>
+              </div>
+            </div>
+            <h2>History retention</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-raw_retention_days">Detailed history</label>
+                  <div class="hint">Every reading; 1–90 days</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-raw_retention_days" data-field="raw_retention_days" min="1" max="90" step="1"><span>days</span></span>
+                  <div class="field-error" data-error-for="raw_retention_days"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-rollup_retention_days">Per-minute history</label>
+                  <div class="hint">Average and peak for each minute; not shorter than detailed</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-rollup_retention_days" data-field="rollup_retention_days" min="1" max="3650" step="1"><span>days</span></span>
+                  <div class="field-error" data-error-for="rollup_retention_days"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="gpus">
+            <h2>Host cards</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-host_gpu">Monitor this host's GPUs</label>
+                  <div class="hint">All cards in this machine except those passed to a VM. Off: nothing is read</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-host_gpu" data-field="host_gpu"></div>
+              </div>
+            </div>
+            <h2>Agents in VMs</h2>
+            <p class="group-hint">A card passed to a VM is visible only there. Run the GPU agent in the VM and add its address, for example http://192.168.122.50:9101</p>
+            <div class="group">
+              <div id="agent-list"></div>
+              <div class="group-foot">
+                <button type="button" class="btn btn-small" id="agent-add">Add agent</button>
+                <div class="field-error" data-error-for="gpu_agents"></div>
+              </div>
+            </div>
+            <h2>Cards</h2>
+            <p class="group-hint">Every card seen so far. A hidden card has no tile and no line on the GPU chart, but still counts in power and energy</p>
+            <div class="group">
+              <div id="card-list"></div>
+              <div class="field-error" data-error-for="gpu_cards"></div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="energy">
+            <h2>Tariff</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-currency">Currency</label>
+                  <div class="hint">Past amounts are not converted: different currencies are shown side by side</div>
+                </div>
+                <div class="field-control">
+                  <select id="set-energy-currency" data-field="energy.currency">
+                    <option value="RUB">RUB ₽</option>
+                    <option value="USD">USD $</option>
+                    <option value="EUR">EUR €</option>
+                    <option value="BYN">BYN</option>
+                  </select>
+                  <div class="field-error" data-error-for="energy.currency"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-price_day" id="price-day-label">Price per kWh</label>
+                  <div class="hint">0 or empty: only kWh are counted, without cost</div>
+                </div>
+                <div class="field-control">
+                  <input type="number" id="set-energy-price_day" data-field="energy.price_day" data-empty="0" min="0" step="0.01">
+                  <div class="field-error" data-error-for="energy.price_day"></div>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-two_zone">Separate night price</label>
+                  <div class="hint">Two-zone tariff: day and night</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-energy-two_zone" data-field="energy.two_zone"></div>
+              </div>
+              <div id="night-fields" hidden>
+                <div class="field">
+                  <div class="field-text"><label for="set-energy-price_night" id="price-night-label">Night price per kWh</label></div>
+                  <div class="field-control">
+                    <input type="number" id="set-energy-price_night" data-field="energy.price_night" data-empty="0" min="0" step="0.01">
+                    <div class="field-error" data-error-for="energy.price_night"></div>
+                  </div>
+                </div>
+                <div class="field">
+                  <div class="field-text">
+                    <span class="field-label">Night hours</span>
+                    <div class="hint">In the configured time zone; may span midnight</div>
+                  </div>
+                  <div class="field-control">
+                    <input type="time" id="set-energy-night_start" data-field="energy.night_start" aria-label="Night starts">
+                    <span class="muted">to</span>
+                    <input type="time" id="set-energy-night_end" data-field="energy.night_end" aria-label="Night ends">
+                    <div class="field-error" data-error-for="energy.night_start"></div>
+                    <div class="field-error" data-error-for="energy.night_end"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <h2>Tariff history</h2>
+            <p class="group-hint">Saving a changed tariff adds an entry; the latest one is current. Deleting an entry recalculates its hours in open months by the previous entry (the oldest one: by the next). Closed months stay unchanged. The only entry can't be deleted: set the price to 0 instead.</p>
+            <div class="group">
+              <div class="table-scroll">
+                <table class="energy-table tariff-history" id="tariff-history">
+                  <thead><tr><th>Entered</th><th>Per kWh</th><th></th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="tariff-msg" id="tariff-msg" role="status"></div>
+            </div>
+            <h2>Overview cards</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-overview_card">Energy today</label>
+                  <div class="hint">Only the card on Overview: energy is counted and shown on the Energy tab either way</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-energy-overview_card" data-field="energy.overview_card"></div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-counter_enabled">Resettable counter</label>
+                  <div class="hint">Off: the card is hidden and nothing is added. On again: continues from the saved value</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-energy-counter_enabled" data-field="energy.counter_enabled"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="power">
+            <h2>Disks</h2>
+            <p class="group-hint">Disks do not report their power, so it is estimated from the type and activity. Values are watts per disk</p>
+            <div class="group watts-grid">
+              <div class="watts-row watts-head" aria-hidden="true"><span></span><span>Active</span><span>Idle</span><span>Standby</span></div>
+              <div class="watts-row field"><span class="field-label">HDD</span>
+                <input type="number" data-field="energy.disk_hdd.active" min="0" step="0.1" aria-label="HDD active, W">
+                <input type="number" data-field="energy.disk_hdd.idle" min="0" step="0.1" aria-label="HDD idle, W">
+                <input type="number" data-field="energy.disk_hdd.standby" min="0" step="0.1" aria-label="HDD standby, W">
+                <div class="field-error" data-error-for="energy.disk_hdd"></div></div>
+              <div class="watts-row field"><span class="field-label">SATA SSD</span>
+                <input type="number" data-field="energy.disk_ssd.active" min="0" step="0.1" aria-label="SATA SSD active, W">
+                <input type="number" data-field="energy.disk_ssd.idle" min="0" step="0.1" aria-label="SATA SSD idle, W">
+                <input type="number" data-field="energy.disk_ssd.standby" min="0" step="0.1" aria-label="SATA SSD standby, W">
+                <div class="field-error" data-error-for="energy.disk_ssd"></div></div>
+              <div class="watts-row field"><span class="field-label">NVMe</span>
+                <input type="number" data-field="energy.disk_nvme.active" min="0" step="0.1" aria-label="NVMe active, W">
+                <input type="number" data-field="energy.disk_nvme.idle" min="0" step="0.1" aria-label="NVMe idle, W">
+                <input type="number" data-field="energy.disk_nvme.standby" min="0" step="0.1" aria-label="NVMe standby, W">
+                <div class="field-error" data-error-for="energy.disk_nvme"></div></div>
+            </div>
+            <h2>Everything else</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-energy-other_watts">Constant draw</label>
+                  <div class="hint">Motherboard, fans, power supply losses. 0: not counted</div>
+                </div>
+                <div class="field-control">
+                  <span class="with-unit"><input type="number" id="set-energy-other_watts" data-field="energy.other_watts" min="0" step="1"><span>W</span></span>
+                  <div class="field-error" data-error-for="energy.other_watts"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="about">
+            <h2>About</h2>
+            <div class="group"><dl class="about" id="about-list"></dl></div>
+            <h2>Updates</h2>
+            <div class="group">
+              <div class="field">
+                <div class="field-text">
+                  <span class="field-label" id="update-title">Checking…</span>
+                  <div class="hint" id="update-hint"></div>
+                  <div class="field-error" id="update-error" role="alert"></div>
+                </div>
+                <div class="field-control">
+                  <button type="button" class="btn btn-small" id="update-check" hidden>Check now</button>
+                  <button type="button" class="btn btn-primary" id="update-install" hidden>Update</button>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-text">
+                  <label for="set-update_check">Check daily</label>
+                  <div class="hint">Asks GitHub for the latest version, sends nothing about this server</div>
+                </div>
+                <div class="field-control"><input type="checkbox" class="switch" id="set-update_check" data-field="update_check"></div>
+              </div>
+            </div>
+            <h2>Environment</h2>
+            <p class="group-hint" id="settings-env"></p>
+          </div>
+
+          <div class="save-bar" id="save-bar" hidden>
+            <div class="save-text">
+              <span class="settings-status" id="settings-status" role="status"></span>
+              <div class="field-error" data-error-for=""></div>
+            </div>
+            <button type="button" class="btn" id="settings-discard">Discard</button>
+            <button type="submit" class="btn btn-primary" id="settings-save">Save</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="password-dialog" class="modal" aria-labelledby="password-title">
+    <form id="password-form" class="settings" novalidate>
+      <h2 id="password-title"></h2>
+      <input type="text" name="username" autocomplete="username" value="prodashboard" hidden>
+      <div id="password-current-row">
+        <label for="password-current">Current password</label>
+        <input type="password" id="password-current" autocomplete="current-password">
+      </div>
+      <div id="password-new-rows">
+        <label for="password-new">New password, at least 8 characters</label>
+        <input type="password" id="password-new" autocomplete="new-password">
+        <label for="password-repeat">Repeat it</label>
+        <input type="password" id="password-repeat" autocomplete="new-password">
+      </div>
+      <p class="hint" id="password-note"></p>
+      <p class="field-error" id="password-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="password-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="password-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="disk-modal" class="modal-overlay" style="display:none">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Disk details">
+      <button class="modal-close" id="disk-modal-close" type="button" title="Close" aria-label="Close">×</button>
+      <div id="disk-modal-body"></div>
+    </div>
+  </div>
+
+  <div id="proc-modal" class="modal-overlay" style="display:none">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Process details">
+      <button class="modal-close" id="proc-modal-close" type="button" title="Close" aria-label="Close">×</button>
+      <div id="proc-modal-body"></div>
+    </div>
+  </div>
+
+  <script type="application/json" id="boot">{{.}}</script>
+  <script src="/static/uplot.min.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/system.js"></script>
+</body>
+</html>

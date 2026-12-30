@@ -1,0 +1,20 @@
+services:
+  prodashboard:
+    image: ghcr.io/proilyxa/prodashboard:latest
+    container_name: prodashboard
+    restart: unless-stopped
+    network_mode: host      # all interfaces of the host, not of the container
+    pid: host               # ZFS, NVIDIA and LVM tools of the host, process names
+    privileged: true        # SMART and power counters
+    environment:
+      ADDR: ":3011"         # address and port of the page
+      HOST_PROC: /host/proc
+      HOST_SYS: /host/sys
+      SYS_PATH: /host/sys
+      HOST_ROOT: /host/root
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /dev:/dev
+      - /:/host/root:ro
+      - ./data:/data        # settings and history

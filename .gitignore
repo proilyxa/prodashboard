@@ -1,0 +1,12 @@
+/prodashboard
+/bin/
+*.test
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
+.idea/
+.vscode/
+.claude/
+/data/
