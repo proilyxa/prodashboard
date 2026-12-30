@@ -98,18 +98,17 @@ func TestCollectDRMSysfs_AMDName(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dev, "device"), []byte("0x1900\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dev, "revision"), []byte("0xd5\n"), 0o644))
 
+	root, old := t.TempDir(), agentRoot
+	agentRoot = root
+	t.Cleanup(func() { agentRoot = old })
 	require.Equal(t, "AMD GPU (card0)", collectDRMSysfs(sys)[0].Name)
 
-	root := t.TempDir()
 	ids := filepath.Join(root, "usr", "share", "libdrm", "amdgpu.ids")
 	require.NoError(t, os.MkdirAll(filepath.Dir(ids), 0o755))
 	require.NoError(t, os.WriteFile(ids, []byte("# List of AMDGPU IDs\n\n1.0.0\n"+
 		"1900,\tD4,\tAMD Radeon 780M Graphics\n"+
 		"1900,\tD6,\tAMD Radeon 760M Graphics\n"+
 		"1900,\tD5,\tAMD Radeon 780M Graphics\n"), 0o644))
-	old := agentRoot
-	agentRoot = root
-	t.Cleanup(func() { agentRoot = old })
 
 	require.Equal(t, "AMD Radeon 780M Graphics", collectDRMSysfs(sys)[0].Name)
 }
