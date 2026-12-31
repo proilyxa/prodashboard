@@ -1,5 +1,6 @@
 .git
 .github
+.forgejo
 .dockerignore
 .env*
 data/

@@ -53,3 +53,6 @@ Watts, temperatures and disks exist only on Linux; on macOS those blocks are emp
 ## Release
 
 Push a tag `vX.Y.Z` without leading zeros. GitHub Actions tests it, builds the binaries and the image, and publishes the release.
+
+`.forgejo/workflows/build.yml` is for a private Forgejo copy: every push to `main` builds an image there, without tests. It needs
+the secret `REGISTRY_TOKEN`, and the variable `REGISTRY` if the registry is not at the address of Forgejo itself.

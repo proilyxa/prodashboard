@@ -1,0 +1,33 @@
+name: Image from main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: docker
+    container:
+      image: code.forgejo.org/oci/node:20-bookworm
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Install the Docker CLI
+        run: apt-get update && apt-get install -y --no-install-recommends docker.io ca-certificates
+
+      - name: Build and push
+        env:
+          DOCKER_BUILDKIT: "1"
+          REGISTRY: ${{ vars.REGISTRY }}
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          registry=${REGISTRY:-${GITHUB_SERVER_URL#*://}}
+          image=$(echo "$registry/$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          version=$(echo "$GITHUB_SHA" | cut -c1-7)
+          trap 'docker logout "$registry"' EXIT
+          echo "$TOKEN" | docker login "$registry" -u "$GITHUB_ACTOR" --password-stdin
+          docker build --build-arg VERSION="$version" -t "$image:$version" -t "$image:latest" .
+          docker push "$image:$version"
+          docker push "$image:latest"
