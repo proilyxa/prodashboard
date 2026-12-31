@@ -27,7 +27,9 @@ func newUpdater(t *testing.T, gh *fakeGitHub, current string) (*Updater, string)
 		gh.checksum = hex.EncodeToString(sum[:])
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/latest", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintf(w, `{"tag_name":%q}`, gh.tag) })
+	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/releases/tag/"+gh.tag, http.StatusFound)
+	})
 	mux.HandleFunc("/dl/{tag}/"+checksumsFile, func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "%064d  other-file\n%s  %s\n", 0, gh.checksum, assetName())
 	})
@@ -39,7 +41,7 @@ func newUpdater(t *testing.T, gh *fakeGitHub, current string) (*Updater, string)
 	require.NoError(t, os.WriteFile(exe, []byte(program(current)), 0o755))
 	u := New(current, exe, false, nil)
 	u.mode, u.state.Mode = ModeNative, ModeNative
-	u.src = source{api: srv.URL + "/latest", downloads: srv.URL + "/dl/", client: srv.Client()}
+	u.src = source{latestPage: srv.URL + "/latest", downloads: srv.URL + "/dl/", client: srv.Client()}
 	require.NoError(t, u.Check(context.Background()))
 	return u, exe
 }
@@ -141,8 +143,8 @@ func TestUnencryptedRedirectIsRefused(t *testing.T) {
 	srv := httptest.NewServer(http.RedirectHandler("http://127.0.0.1:1/x", http.StatusFound))
 	defer srv.Close()
 	s := github()
-	s.api = srv.URL
-	_, err := s.latest(context.Background())
+	s.downloads = srv.URL + "/"
+	_, err := s.checksum(context.Background(), "v1.0.0", assetName())
 	require.ErrorContains(t, err, "unencrypted")
 }
 
@@ -209,4 +211,16 @@ func TestSecondInstanceIsNoticed(t *testing.T) {
 	require.False(t, OnlyInstance(exe))
 	require.NoError(t, first.Close())
 	require.True(t, OnlyInstance(exe))
+}
+
+func TestCheckWithoutARelease(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"no releases yet": func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/releases", http.StatusFound) },
+		"refused":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+	} {
+		srv := httptest.NewServer(h)
+		_, err := source{latestPage: srv.URL, client: srv.Client()}.latest(context.Background())
+		srv.Close()
+		require.Error(t, err, name)
+	}
 }
