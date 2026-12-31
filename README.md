@@ -24,7 +24,7 @@
 Debian 12+, Ubuntu 22.04+ or Proxmox 8+:
 
 ```bash
-wget -nv -O- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh
+wget -qO- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh
 ```
 
 or
@@ -47,8 +47,8 @@ button in **Settings → About**.
 Without autostart, or on another port:
 
 ```bash
-wget -nv -O- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh -s -- --no-autostart
-wget -nv -O- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh -s -- --addr :8080
+wget -qO- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh -s -- --no-autostart
+wget -qO- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh -s -- --addr :8080
 ```
 
 Disk health and memory speed need two common tools:

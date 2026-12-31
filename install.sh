@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs ProDashboard as a systemd service:
-#   wget -nv -O- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh
+#   wget -qO- https://github.com/proilyxa/prodashboard/releases/latest/download/install.sh | sudo sh
 # Flags after "sh -s --" go to "prodashboard install", for example:
 #   ... | sudo sh -s -- --no-autostart --addr :3012
 set -eu

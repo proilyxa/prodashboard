@@ -53,6 +53,3 @@ Watts, temperatures and disks exist only on Linux; on macOS those blocks are emp
 ## Release
 
 Push a tag `vX.Y.Z` without leading zeros. GitHub Actions tests it, builds the binaries and the image, and publishes the release.
-
-After the very first release, make the image public once: GitHub → Packages → prodashboard → Package settings →
-Change visibility. Until then `docker compose up` is refused.
