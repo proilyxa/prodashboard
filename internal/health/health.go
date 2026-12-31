@@ -247,6 +247,9 @@ func agents(list []gpu.AgentStatus) *metrics.HealthCheck {
 		switch a.State {
 		case gpu.AgentOnline:
 			online++
+			if a.Outdated {
+				c.Items = append(c.Items, outdatedAgent(a))
+			}
 		case gpu.AgentOffline:
 			c.Items = append(c.Items, metrics.HealthItem{ID: "agent:" + a.URL, Severity: metrics.HealthWarning, Target: a.URL,
 				Message: "The agent is offline (" + a.Error + "): the VM may be off. Its card is not counted in power and energy"})
@@ -254,6 +257,16 @@ func agents(list []gpu.AgentStatus) *metrics.HealthCheck {
 	}
 	c.Summary = fmt.Sprintf("%d of %d online", online, len(list))
 	return c
+}
+
+// The ID holds the wanted version, so a mute ends with the next one.
+func outdatedAgent(a gpu.AgentStatus) metrics.HealthItem {
+	it := metrics.HealthItem{ID: fmt.Sprintf("agent:%s:outdated%d", a.URL, gpu.AgentVersion), Severity: metrics.HealthWarning,
+		Target: a.URL, Message: "A new agent version is available", Link: "#settings/gpus", LinkText: "Update it in Settings"}
+	if !a.CanUpdate() {
+		it.Message, it.LinkText = "The agent is outdated and cannot update itself, install the new version by hand", "Open Settings"
+	}
+	return it
 }
 
 func level(id string, v, warn, crit float64) (metrics.HealthItem, bool) {

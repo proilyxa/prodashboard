@@ -25,6 +25,8 @@ type HealthItem struct {
 	Severity string `json:"severity"`
 	Target   string `json:"target"`
 	Message  string `json:"message"`
+	Link     string `json:"link,omitempty"`
+	LinkText string `json:"link_text,omitempty"`
 	Muted    bool   `json:"muted,omitempty"`
 }
 

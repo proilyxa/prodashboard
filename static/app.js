@@ -1393,7 +1393,8 @@ function renderHealth(h) {
   const order = { critical: 0, warning: 1, ok: 2 };
   const checks = [...h.checks].sort((a, b) => order[a.status] - order[b.status]);
   const item = (it) => `<div class="health-item${it.muted ? " muted-item" : ""}">` +
-    `<div class="item-main"><strong>${escapeHTML(it.target)}</strong><div>${escapeHTML(it.message)}</div></div>` +
+    `<div class="item-main"><strong>${escapeHTML(it.target)}</strong><div>${escapeHTML(it.message)}` +
+    `${it.link ? ` · <a href="${escapeHTML(it.link)}">${escapeHTML(it.link_text)}</a>` : ""}</div></div>` +
     `<button type="button" class="btn btn-small" data-mute="${escapeHTML(it.id)}" data-muted="${!!it.muted}" ` +
     `title="${it.muted ? "Count this problem again" : "Keep it in the list, but do not count it"}">${it.muted ? "Unmute" : "Mute"}</button></div>`;
   keepFocus($("#health-list"), "data-mute", () => {

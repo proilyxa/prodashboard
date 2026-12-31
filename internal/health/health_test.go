@@ -79,6 +79,26 @@ func TestEvaluate_Problems(t *testing.T) {
 	require.Equal(t, 5, h.Warnings)
 }
 
+func TestEvaluate_OutdatedAgent(t *testing.T) {
+	list := []gpu.AgentStatus{
+		{URL: "http://a:9101", State: gpu.AgentOnline, Outdated: true, AgentUpdate: gpu.AgentUpdate{Update: gpu.AgentUpdateReady}},
+		{URL: "http://b:9101", State: gpu.AgentOnline, Outdated: true},
+		{URL: "http://c:9101", State: gpu.AgentOffline, Outdated: true},
+	}
+	h := health.Evaluate(metrics.Snapshot{GPUAgents: list}, nil)
+	it := h.Checks[0].Items
+	require.Len(t, it, 3)
+	require.Contains(t, it[0].Message, "new agent version")
+	require.Equal(t, "#settings/gpus", it[0].Link)
+	require.Contains(t, it[1].Message, "by hand")
+	require.Equal(t, "agent:http://c:9101", it[2].ID, "an agent that is off is reported only as offline")
+
+	h = health.Evaluate(metrics.Snapshot{GPUAgents: list[:1]}, []string{"agent:http://a:9101", it[0].ID})
+	require.Zero(t, h.Warnings)
+	h = health.Evaluate(metrics.Snapshot{GPUAgents: list[:1]}, []string{"agent:http://a:9101", "agent:http://a:9101:outdated1"})
+	require.Equal(t, 1, h.Warnings)
+}
+
 func TestEvaluate_MutedWarningDoesNotHideCritical(t *testing.T) {
 	muted := []string{"space:/data:warning"}
 	h := health.Evaluate(metrics.Snapshot{Disks: []metrics.Disk{{Mount: "/data", UsedPercent: 91}}}, muted)

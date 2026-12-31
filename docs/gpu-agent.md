@@ -110,7 +110,7 @@ the real query of the card happens at most once per `poll_interval_seconds`.
 ## Agent version
 
 The agent reports its version in the `X-GPU-Agent` header. The dashboard marks an older
-one in Settings → GPUs. Older agents keep working.
+one in Settings → GPUs and warns about it on the Health tab. Older agents keep working.
 
 An outdated agent of version 5 or later gets an **Update** button there. The agent downloads the latest
 release from GitHub, checks it against the checksums, replaces its own file and restarts; settings and
