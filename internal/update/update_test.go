@@ -6,12 +6,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -74,12 +77,12 @@ func TestInstallConfirmed(t *testing.T) {
 	require.Equal(t, program("v1.1.0"), content(t, exe))
 	require.Equal(t, program("v1.0.0"), content(t, exe+".old"))
 
-	back, err := Recover("v1.1.0", exe)
+	back, err := swapper{exe: exe}.recover("v1.1.0")
 	require.NoError(t, err)
 	require.False(t, back)
 	require.NoError(t, u.files.confirm("v1.1.0"))
 	require.NoFileExists(t, exe+".update.json")
-	back, err = Recover("v1.1.0", exe)
+	back, err = swapper{exe: exe}.recover("v1.1.0")
 	require.NoError(t, err)
 	require.False(t, back)
 	require.Equal(t, program("v1.1.0"), content(t, exe))
@@ -90,15 +93,15 @@ func TestCrashedVersionRollsBackOnce(t *testing.T) {
 	_, err := u.Install(context.Background())
 	require.NoError(t, err)
 
-	back, err := Recover("v1.1.0", exe)
+	back, err := swapper{exe: exe}.recover("v1.1.0")
 	require.NoError(t, err)
 	require.False(t, back)
-	back, err = Recover("v1.1.0", exe)
+	back, err = swapper{exe: exe}.recover("v1.1.0")
 	require.NoError(t, err)
 	require.True(t, back)
 	require.Equal(t, program("v1.0.0"), content(t, exe))
 
-	back, err = Recover("v1.0.0", exe)
+	back, err = swapper{exe: exe}.recover("v1.0.0")
 	require.NoError(t, err)
 	require.False(t, back)
 	require.Contains(t, u.files.lastFailure("v1.0.0"), "v1.1.0 did not start")
@@ -184,20 +187,20 @@ func TestOneUpdateAtATime(t *testing.T) {
 func TestBusyPortIsNotACrash(t *testing.T) {
 	_, exe := installed(t)
 	for range 3 {
-		back, err := Recover("v1.1.0", exe)
+		back, err := swapper{exe: exe}.recover("v1.1.0")
 		require.NoError(t, err)
 		require.False(t, back)
-		require.NoError(t, Postpone("v1.1.0", exe))
+		ListenFailed("v1.1.0", exe, fmt.Errorf("listen: %w", syscall.EADDRINUSE))
 	}
 	require.Equal(t, program("v1.1.0"), content(t, exe))
 }
 
 func TestMissingBackupKeepsTheProgram(t *testing.T) {
 	_, exe := installed(t)
-	_, err := Recover("v1.1.0", exe)
+	_, err := swapper{exe: exe}.recover("v1.1.0")
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(exe+".old"))
-	back, err := Recover("v1.1.0", exe)
+	back, err := swapper{exe: exe}.recover("v1.1.0")
 	require.Error(t, err)
 	require.False(t, back)
 	require.Equal(t, program("v1.1.0"), content(t, exe))
@@ -223,4 +226,117 @@ func TestCheckWithoutARelease(t *testing.T) {
 		srv.Close()
 		require.Error(t, err, name)
 	}
+}
+
+func TestOtherListenErrorsCountAsACrash(t *testing.T) {
+	_, exe := installed(t)
+	_, back := Begin("v1.1.0", exe)
+	require.False(t, back)
+	ListenFailed("v1.1.0", exe, errors.New("bad address"))
+	releaseInstance()
+	_, back = Begin("v1.1.0", exe)
+	releaseInstance()
+	require.True(t, back)
+}
+
+func upgraded(t *testing.T, u *Updater) (restarted bool) {
+	t.Helper()
+	done := make(chan struct{})
+	u.restart = func() { close(done) }
+	require.NoError(t, u.Upgrade(context.Background()))
+	require.ErrorIs(t, u.Upgrade(context.Background()), ErrBusy)
+	require.Eventually(t, func() bool {
+		select {
+		case <-done:
+			restarted = true
+		default:
+		}
+		return restarted || !u.State().Busy
+	}, 10*time.Second, 5*time.Millisecond)
+	return restarted
+}
+
+func TestUpgradeFindsAndInstalls(t *testing.T) {
+	gh := &fakeGitHub{tag: "v1.0.0", binary: program("v1.1.0")}
+	u, exe := newUpdater(t, gh, "v1.0.0")
+	require.False(t, upgraded(t, u))
+	require.Contains(t, u.State().Error, "already the latest")
+
+	gh.tag = "v1.1.0"
+	require.True(t, upgraded(t, u))
+	require.Equal(t, program("v1.1.0"), content(t, exe))
+	require.Empty(t, u.State().Error)
+	require.ErrorIs(t, New("dev", exe, false, nil).Upgrade(context.Background()), ErrManual)
+}
+
+func TestRelaunch(t *testing.T) {
+	confirmWait = 2 * time.Second
+	defer func() { confirmWait = time.Minute }()
+	const version = "#!/bin/sh\n[ \"$1\" = version ] && echo v1.1.0 && exit\n"
+	const old = "#!/bin/sh\n[ \"$1\" = version ] && echo v1.0.0 && exit\ntouch \"$0.back\"\n"
+	for name, tc := range map[string]struct {
+		body string
+		back bool
+	}{
+		"confirms":           {"rm \"$0.update.json\"\nsleep 1\n", false},
+		"crashes":            {"exit 1\n", true},
+		"hangs":              {"exec sleep 30\n", true},
+		"no port":            {"echo '{\"from\":\"v1.0.0\",\"to\":\"v1.1.0\",\"no_port\":true}' > \"$0.update.json\"\nexec sleep 4\n", false},
+		"no port, then quit": {"echo '{\"from\":\"v1.0.0\",\"to\":\"v1.1.0\",\"no_port\":true}' > \"$0.update.json\"\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, exe := newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: version + tc.body}, "v1.0.0")
+			require.NoError(t, os.WriteFile(exe, []byte(old), 0o755))
+			_, err := u.Install(context.Background())
+			require.NoError(t, err)
+			require.NoError(t, RelaunchUpdated(exe))
+			if !tc.back {
+				require.Equal(t, version+tc.body, content(t, exe))
+				return
+			}
+			require.Equal(t, old, content(t, exe))
+			require.Contains(t, u.files.lastFailure("v1.0.0"), "v1.1.0 did not start")
+			require.Eventually(t, func() bool { _, err := os.Stat(exe + ".back"); return err == nil }, 5*time.Second, 10*time.Millisecond)
+		})
+	}
+}
+
+func TestWaitCoversTheWholeUpgrade(t *testing.T) {
+	slow := "#!/bin/sh\nsleep 0.3\necho v1.1.0\n"
+	u, exe := newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: slow}, "v1.0.0")
+	restarted := false
+	u.restart = func() { restarted = true }
+	require.NoError(t, u.Upgrade(context.Background()))
+	u.Wait()
+	require.True(t, restarted)
+	require.Equal(t, slow, content(t, exe))
+
+	u, exe = newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: slow}, "v1.0.0")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.NoError(t, u.Upgrade(ctx))
+	u.Wait()
+	require.Equal(t, program("v1.0.0"), content(t, exe))
+	require.NotEmpty(t, u.State().Error)
+}
+
+func TestRollbackWithoutAJournal(t *testing.T) {
+	u, exe := installed(t)
+	p, _ := u.files.load()
+	require.NoError(t, os.Remove(u.files.journal()))
+	require.NoError(t, os.Mkdir(u.files.journal(), 0o755))
+	require.NoError(t, u.files.rollback(p))
+	require.Equal(t, program("v1.0.0"), content(t, exe))
+}
+
+func TestRunningCopyIsNotRolledBack(t *testing.T) {
+	const body = "#!/bin/sh\n[ \"$1\" = version ] && echo v1.1.0 && exit\nexit 1\n"
+	u, exe := newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: body}, "v1.0.0")
+	_, err := u.Install(context.Background())
+	require.NoError(t, err)
+	other, err := lockFile(exe)
+	require.NoError(t, err)
+	defer other.Close()
+	require.ErrorContains(t, RelaunchUpdated(exe), "a copy of it is running")
+	require.Equal(t, body, content(t, exe))
 }

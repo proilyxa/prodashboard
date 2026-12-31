@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const AgentVersion = 4
+const AgentVersion = 5
 
 const agentVersionHeader = "X-GPU-Agent"
 
@@ -18,21 +18,16 @@ const (
 	collectLimit = 15 * time.Second
 )
 
-func ServeAgent(cfg AgentConfig) error {
+func AgentHandler(cfg AgentConfig) http.Handler {
 	ttl := time.Duration(cfg.PollIntervalSeconds) * time.Second
 	if ttl <= 0 {
 		ttl = 10 * time.Second
 	}
 	nv := &nvidiaBackend{sysRoot: "/sys"}
-	srv := &http.Server{
-		Addr: cfg.Addr,
-		Handler: agentHandler(
-			newSource(ttl, nv.collect, nv.fallback),
-			newSource(ttl, func(context.Context) ([]GPU, error) { return collectDRMSysfs("/sys"), nil }, nil),
-		),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	return srv.ListenAndServe()
+	return agentHandler(
+		newSource(ttl, nv.collect, nv.fallback),
+		newSource(ttl, func(context.Context) ([]GPU, error) { return collectDRMSysfs("/sys"), nil }, nil),
+	)
 }
 
 func agentHandler(sources ...*source) http.Handler {

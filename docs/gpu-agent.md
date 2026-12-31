@@ -110,9 +110,20 @@ the real query of the card happens at most once per `poll_interval_seconds`.
 ## Agent version
 
 The agent reports its version in the `X-GPU-Agent` header. The dashboard marks an older
-one in Settings → GPUs with "older agent version, update it". Older agents keep working.
-To update on Linux, download the new binary and run its `gpu-agent install` again; on
-Windows, quit the tray app, replace the `.exe` and start it again.
+one in Settings → GPUs. Older agents keep working.
+
+An outdated agent of version 5 or later gets an **Update** button there. The agent downloads the latest
+release from GitHub, checks it against the checksums, replaces its own file and restarts; settings and
+autostart stay. If the new version does not start, the previous one comes back (an agent started by hand
+on Linux does it on its next start). The VM needs internet access, and the agent needs write access to
+its own folder.
+
+To update by hand (versions 1 to 4, a VM without internet, an agent started as
+`prodashboard-windows-amd64.exe gpu-agent`): on Linux, download the new binary and run its
+`gpu-agent install` again; on Windows, quit the tray app, replace the `.exe` and start it again.
+
+The agent has no password: anyone who can reach its port can read the card and start an update, but only
+to the latest official release. Keep the port inside your network.
 
 Since version 3 the agent also reports the card's own UUID (NVIDIA, and AMD since Vega).
 A card passed from one VM to another is then a single card with one history and one

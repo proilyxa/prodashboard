@@ -42,3 +42,10 @@ func OnlyInstance(exe string) bool {
 	running = f
 	return !errors.Is(err, ErrBusy)
 }
+
+func releaseInstance() {
+	if running != nil {
+		running.Close()
+		running = nil
+	}
+}

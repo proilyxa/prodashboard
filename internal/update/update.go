@@ -3,11 +3,13 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -22,7 +24,10 @@ const (
 	settleTime = 10 * time.Second
 )
 
-var ErrBusy = errors.New("an update is already running")
+var (
+	ErrBusy   = errors.New("an update is already running")
+	ErrManual = errors.New("this copy cannot update itself")
+)
 
 type State struct {
 	Mode      string    `json:"mode"`
@@ -41,6 +46,8 @@ type Updater struct {
 	mode    string
 	restart func()
 
+	upgrading sync.WaitGroup
+
 	mu    sync.Mutex
 	state State
 }
@@ -52,7 +59,7 @@ func New(current, exe string, docker bool, restart func()) *Updater {
 		mode = ModeDev
 	case docker:
 		mode = ModeDocker
-	case runtime.GOOS != "linux" || exe == "":
+	case exe == "" || runtime.GOOS != "linux" && runtime.GOOS != "windows":
 		mode = ModeDev
 	}
 	u := &Updater{src: github(), files: swapper{exe: exe}, current: current, mode: mode, restart: restart}
@@ -63,14 +70,37 @@ func New(current, exe string, docker bool, restart func()) *Updater {
 	return u
 }
 
-func Recover(current, exe string) (rolledBack bool, err error) {
-	if exe == "" {
-		return false, nil
+// Begin must run before anything that can fail in a broken release.
+func Begin(current, exe string) (owner, rolledBack bool) {
+	if owner = OnlyInstance(exe); !owner || exe == "" {
+		return owner, false
 	}
-	return swapper{exe: exe}.recover(current)
+	rolledBack, err := swapper{exe: exe}.recover(current)
+	if err != nil {
+		log.Printf("update recovery: %v", err)
+	}
+	if rolledBack {
+		log.Printf("%s did not start properly, going back to the previous version", current)
+	}
+	return owner, rolledBack
 }
 
-func Postpone(current, exe string) error { return swapper{exe: exe}.postpone(current) }
+const (
+	wsaAddrInUse    = syscall.Errno(10048)
+	wsaAddrNotAvail = syscall.Errno(10049)
+)
+
+// ListenFailed keeps a busy port from being taken for a broken release.
+func ListenFailed(current, exe string, err error) {
+	busy := errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EADDRNOTAVAIL) ||
+		errors.Is(err, wsaAddrInUse) || errors.Is(err, wsaAddrNotAvail)
+	if !busy || exe == "" {
+		return
+	}
+	if err := (swapper{exe: exe}).postpone(current); err != nil {
+		log.Printf("update recovery: %v", err)
+	}
+}
 
 func (u *Updater) State() State {
 	u.mu.Lock()
@@ -145,6 +175,44 @@ func (u *Updater) Start() error {
 	return nil
 }
 
+// Upgrade is Check and Start in one step, for a program without a page of its own.
+func (u *Updater) Upgrade(ctx context.Context) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	switch {
+	case u.mode != ModeNative:
+		return ErrManual
+	case u.state.Busy:
+		return ErrBusy
+	}
+	u.state.Busy, u.state.Error = true, ""
+	u.upgrading.Go(func() {
+		rel, err := u.upgrade(ctx)
+		if err != nil {
+			log.Printf("update: %v", err)
+			u.finish(err)
+			return
+		}
+		log.Printf("updated to %s, restarting", rel.Version)
+		u.restart()
+	})
+	return nil
+}
+
+// Wait must come before the program exits, or it may leave while its own file is being replaced.
+func (u *Updater) Wait() { u.upgrading.Wait() }
+
+func (u *Updater) upgrade(ctx context.Context) (Release, error) {
+	rel, err := u.src.latest(ctx)
+	if err != nil {
+		return rel, err
+	}
+	if !Newer(rel.Version, u.current) {
+		return rel, fmt.Errorf("%s is already the latest release", u.current)
+	}
+	return rel, u.install(ctx, rel)
+}
+
 func (u *Updater) Install(ctx context.Context) (Release, error) {
 	rel, err := u.begin()
 	if err != nil {
@@ -160,7 +228,7 @@ func (u *Updater) begin() (Release, error) {
 	defer u.mu.Unlock()
 	switch {
 	case u.mode != ModeNative:
-		return Release{}, errors.New("this copy cannot update itself")
+		return Release{}, ErrManual
 	case u.state.Busy:
 		return Release{}, ErrBusy
 	case !u.state.Available:

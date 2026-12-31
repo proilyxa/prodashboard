@@ -20,25 +20,50 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/proilyxa/prodashboard/internal/gpu"
+	"github.com/proilyxa/prodashboard/internal/gpuagent"
+	"github.com/proilyxa/prodashboard/internal/update"
 )
 
 //go:embed icon.ico
 var iconICO []byte
 
-func Run() {
+func Run(version string) {
 	setupLogFile()
-	stopped := make(chan error, 1)
-	go func() { stopped <- serve() }()
-	systray.Run(func() { onReady(stopped) }, func() {})
+	exe := update.Executable()
+	owner, rolledBack := update.Begin(version, exe)
+	if !owner {
+		log.Print("another copy of this program is already running")
+		return
+	}
+	var err error
+	switch {
+	case rolledBack:
+		err = update.Relaunch(exe)
+	case runTray(version, exe):
+		err = update.RelaunchUpdated(exe)
+	}
+	if err != nil {
+		log.Printf("restart: %v", err)
+	}
 }
 
-func serve() error {
-	cfg, err := gpu.LoadAgentConfig()
-	if err != nil {
-		return err
-	}
-	log.Printf("tray start: addr=%s poll=%ds config=%s", cfg.Addr, cfg.PollIntervalSeconds, gpu.ConfigPath())
-	return gpu.ServeAgent(cfg)
+func runTray(version, exe string) (restart bool) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failed, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		var err error
+		if restart, err = gpuagent.Run(ctx, version, exe, false); err != nil {
+			failed <- err
+			return
+		}
+		systray.Quit()
+	}()
+	systray.Run(func() { onReady(failed) }, func() {})
+	cancel()
+	<-done
+	return restart
 }
 
 func setupLogFile() {

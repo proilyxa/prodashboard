@@ -30,6 +30,7 @@ type SettingsSource interface {
 }
 
 type API struct {
+	agents     AgentUpdater
 	metrics    MetricsSource
 	history    HistorySource
 	settings   SettingsSource
@@ -79,6 +80,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/gpu/cards", a.handleGPUCards)
 	mux.HandleFunc("POST /api/gpu/cards/{key}/merge", a.handleMergeGPUCard)
 	mux.HandleFunc("DELETE /api/gpu/cards/{key}", a.handleDeleteGPUCard)
+	mux.HandleFunc("POST /api/gpu/agents/update", a.handleAgentUpdate)
 	mux.HandleFunc("GET /api/about", a.handleAbout)
 	mux.HandleFunc("GET /api/update", a.handleUpdateState)
 	mux.HandleFunc("POST /api/update/check", a.handleUpdateCheck)

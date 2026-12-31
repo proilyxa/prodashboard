@@ -417,7 +417,8 @@ html[data-settings="power"] .settings-nav [data-panel="power"], html[data-settin
 .state-dot[data-state="warning"], .state-dot[data-state="connecting"] { background: var(--accent); opacity: 1; }
 .card-alias { width: 12rem; }
 .card-show { display: inline-flex; align-items: center; gap: .45rem; font-size: .8rem; color: var(--muted); cursor: pointer; }
-.card-row { flex-wrap: wrap; }
+.card-row, .agent-row { flex-wrap: wrap; }
+.agent-row .item-main { flex-basis: 15rem; }
 .card-remove.off { display: none; }
 #card-list:has(.card-remove:not(.off)) .card-remove.off { display: block; visibility: hidden; }
 .card-confirm { flex: 1 0 100%; padding-left: 1.45rem; }

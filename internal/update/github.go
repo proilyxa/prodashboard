@@ -51,7 +51,7 @@ func github() source {
 	}
 }
 
-func assetName() string { return "prodashboard-" + runtime.GOOS + "-" + runtime.GOARCH }
+func assetName() string { return "prodashboard-" + runtime.GOOS + "-" + runtime.GOARCH + exeSuffix }
 
 func (s source) get(ctx context.Context, url string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

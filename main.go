@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
@@ -25,7 +26,7 @@ import (
 	"github.com/proilyxa/prodashboard/internal/collector"
 	"github.com/proilyxa/prodashboard/internal/config"
 	"github.com/proilyxa/prodashboard/internal/energy"
-	"github.com/proilyxa/prodashboard/internal/gpu"
+	"github.com/proilyxa/prodashboard/internal/gpuagent"
 	"github.com/proilyxa/prodashboard/internal/settings"
 	"github.com/proilyxa/prodashboard/internal/store"
 	"github.com/proilyxa/prodashboard/internal/update"
@@ -83,16 +84,7 @@ func main() {
 	}
 
 	exe, env := update.Executable(), os.Environ()
-	rolledBack, owner := false, update.OnlyInstance(exe)
-	if owner {
-		var err error
-		if rolledBack, err = update.Recover(buildVersion(), exe); err != nil {
-			log.Printf("update recovery: %v", err)
-		}
-	}
-	if rolledBack {
-		log.Printf("%s did not start properly, going back to the previous version", buildVersion())
-	}
+	owner, rolledBack := update.Begin(buildVersion(), exe)
 	if rolledBack || runServer(exe, owner) {
 		log.Fatalf("restart: %v", replaceProcess(exe, env))
 	}
@@ -117,18 +109,34 @@ func loadEnvFile() (string, error) {
 func runGPUAgent(sub string) {
 	switch sub {
 	case "", "run":
-		cfg, err := gpu.LoadAgentConfig()
-		if err != nil {
-			log.Fatal(err)
-		}
-		log.Printf("gpu-agent listening on %s (poll %ds, config %s)", cfg.Addr, cfg.PollIntervalSeconds, gpu.ConfigPath())
-		log.Fatal(gpu.ServeAgent(cfg))
+		serveAgent()
 	case "install", "uninstall", "start", "stop", "status":
 		if err := agentsvc.Control(sub); err != nil {
 			log.Fatalf("%s: %v", sub, err)
 		}
 	default:
 		log.Fatalf("unknown gpu-agent subcommand %q (use: run | install | uninstall | start | stop | status)", sub)
+	}
+}
+
+func serveAgent() {
+	exe, env := update.Executable(), os.Environ()
+	if runtime.GOOS == "windows" {
+		exe = ""
+	}
+	owner, restart := update.Begin(buildVersion(), exe)
+	if !restart {
+		if !owner {
+			log.Print("another copy of this program is running, updates are off in this one")
+			exe = ""
+		}
+		var err error
+		if restart, err = gpuagent.Run(context.Background(), buildVersion(), exe, inDocker()); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if restart {
+		log.Fatalf("restart: %v", replaceProcess(exe, env))
 	}
 }
 
@@ -145,10 +153,8 @@ func runServer(exe string, owner bool) (restart bool) {
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
-		if owner && (errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EADDRNOTAVAIL)) {
-			if err := update.Postpone(buildVersion(), exe); err != nil {
-				log.Printf("update recovery: %v", err)
-			}
+		if owner {
+			update.ListenFailed(buildVersion(), exe, err)
 		}
 		log.Fatalf("listen: %v", err)
 	}
@@ -221,6 +227,7 @@ func runServer(exe string, owner bool) (restart bool) {
 	api.SetThreads(col)
 	api.SetVMs(col)
 	api.SetGPUCardEditor(col)
+	api.SetAgentUpdater(col)
 	api.SetAbout(webhandlers.About{Version: buildVersion(), DBPath: cfg.DBPath, Started: time.Now()})
 
 	mux := http.NewServeMux()

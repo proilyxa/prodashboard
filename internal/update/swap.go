@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -18,13 +19,15 @@ type pending struct {
 	To      string `json:"to"`
 	Started bool   `json:"started"`
 	Failed  bool   `json:"failed"`
+	NoPort  bool   `json:"no_port,omitempty"`
 }
 
 type swapper struct{ exe string }
 
-func (s swapper) backup() string  { return s.exe + ".old" }
-func (s swapper) fresh() string   { return s.exe + ".new" }
-func (s swapper) journal() string { return s.exe + ".update.json" }
+func (s swapper) base() string    { return strings.TrimSuffix(s.exe, exeSuffix) }
+func (s swapper) backup() string  { return s.base() + ".old" + exeSuffix }
+func (s swapper) fresh() string   { return s.base() + ".new" + exeSuffix }
+func (s swapper) journal() string { return s.base() + ".update.json" }
 
 func (s swapper) load() (pending, bool) {
 	var p pending
@@ -57,18 +60,13 @@ func (s swapper) swap(ctx context.Context, from, to string) error {
 	if err := checkRuns(ctx, s.fresh(), to); err != nil {
 		return fmt.Errorf("the new version: %w", err)
 	}
-	cur, err := os.Open(s.exe)
-	if err != nil {
-		return err
-	}
-	defer cur.Close()
-	if err := atomicfile.Write(s.backup(), cur, 0o755); err != nil {
+	if err := s.keep(); err != nil {
 		return fmt.Errorf("keep the current version: %w", err)
 	}
 	if err := s.save(pending{From: from, To: to}); err != nil {
 		return err
 	}
-	if err := atomicfile.Rename(s.fresh(), s.exe); err != nil {
+	if err := s.replace(); err != nil {
 		return errors.Join(err, atomicfile.Remove(s.journal()))
 	}
 	return nil
@@ -94,16 +92,30 @@ func (s swapper) recover(current string) (rolledBack bool, err error) {
 		return false, nil
 	}
 	if !p.Started {
-		p.Started = true
+		p.Started, p.NoPort = true, false
 		if err = s.save(p); err == nil {
 			return false, nil
 		}
 	}
-	if rerr := atomicfile.Rename(s.backup(), s.exe); rerr != nil {
+	if rerr := s.restore(); rerr != nil {
 		return false, errors.Join(err, rerr)
 	}
+	return true, errors.Join(err, s.markFailed(p))
+}
+
+func (s swapper) rollback(p pending) error {
+	if err := s.restore(); err != nil {
+		return err
+	}
+	if err := s.markFailed(p); err != nil {
+		log.Printf("record the failed update: %v", err)
+	}
+	return nil
+}
+
+func (s swapper) markFailed(p pending) error {
 	p.Failed = true
-	return true, errors.Join(err, s.save(p))
+	return s.save(p)
 }
 
 func (s swapper) postpone(current string) error {
@@ -111,7 +123,7 @@ func (s swapper) postpone(current string) error {
 	if !ok || p.Failed || p.To != current {
 		return nil
 	}
-	p.Started = false
+	p.Started, p.NoPort = false, true
 	return s.save(p)
 }
 

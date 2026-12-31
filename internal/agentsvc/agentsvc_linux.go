@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/proilyxa/prodashboard/internal/atomicfile"
+	"github.com/proilyxa/prodashboard/internal/update"
 )
 
 const (
@@ -55,8 +56,16 @@ func install() error {
 	if err := os.MkdirAll(installDir, 0o755); err != nil {
 		return err
 	}
+	unlock, err := update.Lock(program)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := atomicfile.Copy(exe, program, 0o755); err != nil {
 		return fmt.Errorf("copy the program: %w", err)
+	}
+	if err := removeFiles(program + ".update.json"); err != nil {
+		return err
 	}
 	config := filepath.Join(installDir, configName)
 	if _, err := os.Stat(config); errors.Is(err, fs.ErrNotExist) {
@@ -86,10 +95,9 @@ func uninstall() error {
 	if err := systemctl("disable", "--now", service); err != nil {
 		return err
 	}
-	for _, path := range []string{unitPath, program, filepath.Join(installDir, configName)} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+	if err := removeFiles(unitPath, program, program+".old", program+".new", program+".update.json",
+		filepath.Join(installDir, configName)); err != nil {
+		return err
 	}
 	if err := systemctl("daemon-reload"); err != nil {
 		return err
@@ -97,6 +105,15 @@ func uninstall() error {
 	fmt.Println("The GPU agent is removed")
 	if err := os.Remove(installDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Printf("Other files are still in %s\n", installDir)
+	}
+	return nil
+}
+
+func removeFiles(paths ...string) error {
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

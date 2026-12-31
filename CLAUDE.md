@@ -35,7 +35,7 @@ Watts, temperatures and disks exist only on Linux; on macOS those blocks are emp
 | `internal/auth` | password, sessions, the guard around every request |
 | `internal/update` | releases from GitHub, swap and rollback |
 | `internal/installer` | systemd service of the dashboard |
-| `internal/gpu`, `internal/agentsvc`, `internal/traywin` | GPU agent, its Linux service and Windows tray |
+| `internal/gpu`, `internal/gpuagent`, `internal/agentsvc`, `internal/traywin` | GPU cards, the agent, its Linux service and Windows tray |
 | `internal/webhandlers`, `templates`, `static` | API and page |
 
 ## Do not break

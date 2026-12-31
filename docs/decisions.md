@@ -121,3 +121,10 @@ Why things are the way they are. Data flow and boundaries are in [architecture.m
 **Why:** it works the same with and without systemd, and a broken release does not leave the server without a dashboard.
 **Rejected:** a separate updater service (one more thing to install); apt packages (a repository to host and sign); updating the container from inside (needs the Docker socket, which is root on the host).
 **Consequences:** the schema may only grow, because the previous version must open the same database. `prodashboard version` must keep printing exactly the tag. The checksum protects from a damaged download, not from a stolen GitHub account; release files also carry a build attestation.
+
+## ADR 18. The dashboard asks, the agent updates itself
+
+**Decided:** the Update button sends the agent a request without an address or a file. The agent finds the latest release of this project, checks it and installs it only if it is newer, with the same rollback as the dashboard.
+**Why:** updating an agent meant logging in to every VM. The agent runs as root and has no password, so it must not run anything a stranger on the network sends.
+**Rejected:** sending the binary from the dashboard (anyone could send another one); a shared secret (one more thing to set up in every VM); updating without a click (a card disappears for a moment).
+**Consequences:** the VM needs internet access. Anyone on the network can start an update, but only to an official release. A dashboard built from `main` may expect a newer agent than the latest release has; the agent then says it is already the latest.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/proilyxa/prodashboard/internal/config"
 	"github.com/proilyxa/prodashboard/internal/installer"
@@ -88,6 +89,9 @@ func runUninstall(args []string) error {
 func runUpdate() error {
 	if inDocker() {
 		return errors.New("in Docker, update the image: docker compose pull && docker compose up -d")
+	}
+	if runtime.GOOS == "windows" {
+		return errors.New("on Windows, use the Update button in Settings → GPUs of the dashboard")
 	}
 	exe := update.Executable()
 	u := update.New(buildVersion(), exe, false, nil)

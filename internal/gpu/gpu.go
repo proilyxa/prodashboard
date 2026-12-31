@@ -72,6 +72,7 @@ type AgentStatus struct {
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	Cards    int        `json:"cards"`
 	Outdated bool       `json:"outdated,omitempty"`
+	AgentUpdate
 }
 
 const (
@@ -102,6 +103,7 @@ type AgentResult struct {
 	URL     string
 	GPUs    []GPU
 	Version int
+	Update  AgentUpdate
 	Err     string
 }
 
@@ -171,7 +173,11 @@ func fetchAgent(ctx context.Context, client *http.Client, base string) AgentResu
 	if err != nil {
 		version = 1
 	}
-	return AgentResult{GPUs: gs, Version: version}
+	res := AgentResult{GPUs: gs, Version: version}
+	if redirected := resp.Request.Response != nil; !redirected {
+		res.Update = parseAgentUpdate(resp.Header)
+	}
+	return res
 }
 
 func hostOf(raw string) string {

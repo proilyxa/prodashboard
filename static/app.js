@@ -2928,7 +2928,42 @@ function agentRowHTML(url) {
   return `<div class="item agent-row"><span class="state-dot"></span>` +
     `<div class="item-main"><input type="url" data-agent value="${escapeHTML(url)}" spellcheck="false" autocomplete="off" ` +
     `placeholder="http://host:9101" aria-label="Agent address"><div class="hint agent-state"></div></div>` +
+    `<button type="button" class="btn btn-small agent-update" hidden>Update</button>` +
     `<button type="button" class="btn btn-small agent-remove">Remove</button></div>`;
+}
+
+const AGENT_UPDATE_WAIT_MS = 10000;
+const agentRequests = new Map();
+
+function agentUpdateView(a, request, now) {
+  if (!a || !a.outdated || a.state !== "online") return { note: "", button: "" };
+  const recent = request && now - request.at < AGENT_UPDATE_WAIT_MS ? request : null;
+  if (a.update === "busy" || recent && !recent.error) return { note: "updating, the card will be back in a moment", button: "busy" };
+  if (a.update !== "ready" && a.update !== "failed") return { note: "older agent version, install the new one by hand", button: "" };
+  if (recent) return { note: recent.error, button: "ready" };
+  if (a.update === "failed") return { note: `update failed: ${a.update_error || "see the agent log"}`, button: "ready" };
+  return { note: "new agent version available", button: "ready" };
+}
+
+async function updateAgent(url) {
+  const note = (error) => {
+    agentRequests.set(url, { at: Date.now(), error });
+    syncGPUSettings();
+  };
+  note();
+  try {
+    const res = await fetch("/api/gpu/agents/update", {
+      method: "POST",
+      headers: { "X-Requested-With": "fetch", "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      note((body && body.error) || "failed to start the update");
+    }
+  } catch (_) {
+    note("no connection to the server");
+  }
 }
 
 async function loadCards() {
@@ -3051,9 +3086,13 @@ function syncGPUSettings() {
     const url = r.querySelector("[data-agent]").value.trim();
     const a = agents.find((x) => x.url === url);
     const seen = a && a.last_seen ? ", last reply " + fmtDateTime(a.last_seen) : "";
+    const upd = agentUpdateView(a, agentRequests.get(url), Date.now());
+    const btn = r.querySelector(".agent-update");
+    btn.hidden = !upd.button;
+    btn.disabled = upd.button === "busy";
     r.querySelector(".state-dot").dataset.state = a ? a.state : "";
     setText(r.querySelector(".agent-state"), !a ? "Polled after saving"
-      : a.state === "online" ? `Online, ${a.cards} card${a.cards === 1 ? "" : "s"}${a.outdated ? " · older agent version, update it" : ""}`
+      : a.state === "online" ? [`Online, ${a.cards} card${a.cards === 1 ? "" : "s"}`, a.build, upd.note].filter(Boolean).join(" · ")
       : a.state === "offline" ? `Offline: ${a.error || "no response"}${seen}` : "Connecting…");
   });
   const live = new Map((lastSnap.gpus || []).map((g) => [g.key, g]));
@@ -3376,9 +3415,14 @@ function initSettings() {
     } else removeCard(row, btn.dataset.into);
   });
   $("#agent-list").addEventListener("click", (e) => {
-    const btn = e.target.closest(".agent-remove");
+    const btn = e.target.closest("button");
     if (!btn) return;
-    btn.closest(".agent-row").remove();
+    const row = btn.closest(".agent-row");
+    if (btn.matches(".agent-update")) {
+      updateAgent(row.querySelector("[data-agent]").value.trim());
+      return;
+    }
+    row.remove();
     syncDirty();
   });
   $("#set-energy-two_zone").addEventListener("change", syncTwoZone);

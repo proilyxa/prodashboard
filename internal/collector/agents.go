@@ -1,6 +1,8 @@
 package collector
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -17,6 +19,7 @@ type agentLink struct {
 	seen  bool
 	cards int
 	old   bool
+	upd   gpu.AgentUpdate
 }
 
 func (l agentLinks) update(results []gpu.AgentResult, now time.Time) []gpu.AgentStatus {
@@ -31,9 +34,9 @@ func (l agentLinks) update(results []gpu.AgentResult, now time.Time) []gpu.Agent
 		}
 		if r.Err == "" {
 			a.since, a.seen, a.cards = now, true, len(r.GPUs)
-			a.old = r.Version < gpu.AgentVersion
+			a.old, a.upd = r.Version < gpu.AgentVersion, r.Update
 		}
-		st := gpu.AgentStatus{URL: r.URL, State: gpu.AgentOnline, Cards: a.cards, Outdated: a.old}
+		st := gpu.AgentStatus{URL: r.URL, State: gpu.AgentOnline, Cards: a.cards, Outdated: a.old, AgentUpdate: a.upd}
 		if a.seen {
 			t := a.since
 			st.LastSeen = &t
@@ -54,6 +57,18 @@ func (l agentLinks) update(results []gpu.AgentResult, now time.Time) []gpu.Agent
 		}
 	}
 	return out
+}
+
+var ErrAgentCannotUpdate = errors.New("no agent that can update itself answers at this address")
+
+func (c *Collector) UpdateGPUAgent(ctx context.Context, url string) error {
+	ready := slices.ContainsFunc(c.currentAgents(), func(a gpu.AgentStatus) bool {
+		return a.URL == url && a.State == gpu.AgentOnline && a.CanUpdate()
+	})
+	if !ready || !slices.Contains(c.settings.Get().GPUAgents, url) {
+		return ErrAgentCannotUpdate
+	}
+	return gpu.RequestAgentUpdate(ctx, url)
 }
 
 func (c *Collector) currentAgents() []gpu.AgentStatus {

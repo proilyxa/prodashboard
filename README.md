@@ -113,6 +113,8 @@ the VM reads its load, temperature and watts and hands them to the dashboard.
 3. Allow TCP port 9101 in the VM's firewall.
 4. In the dashboard, open **Settings → GPUs → Add agent** and enter `http://<VM address>:9101`.
 
+Later, when an agent needs a new version, there is an **Update** button next to it on the same page.
+
 More: [GPU agent guide](docs/gpu-agent.md).
 
 ## Password

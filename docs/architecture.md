@@ -65,6 +65,8 @@ Maintenance (`runMaintenance` in `main.go`) runs `Rollup` every minute, then `Me
 - Intel integrated graphics watts come from RAPL uncore and are subtracted from CPU (ADR 10).
 - The `gpu_cards` table remembers every card seen; only the user removes one. Aliases and hiding are in `Settings.GPUCards`; a hidden card still counts in power and energy.
 
+- An agent also answers `POST /update`: `internal/gpuagent` finds the latest release itself and installs it with `internal/update`. The state goes to the dashboard in the `X-GPU-Agent-Update` header of `/gpu` (ADR 18).
+
 ## Access
 
 - `auth.Guard` wraps the whole mux. Without a password it passes everything. With one, only the login page, `/static/`, `/healthz` and the login endpoint are open; `/` answers with the login page, the API with 401.
@@ -78,6 +80,7 @@ Maintenance (`runMaintenance` in `main.go`) runs `Rollup` every minute, then `Me
 - `prodashboard.update.json` next to the binary records an unconfirmed update. `update.Recover` runs first in `main`: a version that started once and was not confirmed (10 seconds of work or a clean stop) is replaced by `prodashboard.old`. A busy port does not count as a failed start.
 - A lock on the folder keeps the page, the command line and the installer from replacing files at the same time. An update is refused while the previous one is unconfirmed, so `.old` is always a version that worked.
 - A reinstall that does not come up puts the previous program, `.env` and unit back.
+- The Windows tray agent cannot use `exec`, and nobody restarts it after a crash. `update.RelaunchUpdated` starts the new version and stays until it is confirmed; otherwise it puts the previous file back and starts it.
 - In Docker the page only reports a new version and shows the command.
 
 ## Disks
