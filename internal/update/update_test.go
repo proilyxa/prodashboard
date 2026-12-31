@@ -131,7 +131,7 @@ func TestNothingToInstall(t *testing.T) {
 }
 
 func TestDockerAndDevNeverInstall(t *testing.T) {
-	for _, u := range []*Updater{New("v1.0.0", "/x", true, nil), New("dev", "/x", false, nil)} {
+	for _, u := range []*Updater{New("v1.0.0", "/x", true, nil), New("dev", "/x", false, nil), New("b6545c4", "/x", true, nil)} {
 		u.state.Available, u.state.Latest = true, &Release{Version: "v1.1.0"}
 		require.Error(t, u.Start())
 	}

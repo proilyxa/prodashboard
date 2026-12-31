@@ -48,9 +48,11 @@ type Updater struct {
 func New(current, exe string, docker bool, restart func()) *Updater {
 	mode := ModeNative
 	switch {
+	case !IsRelease(current):
+		mode = ModeDev
 	case docker:
 		mode = ModeDocker
-	case !IsRelease(current) || runtime.GOOS != "linux" || exe == "":
+	case runtime.GOOS != "linux" || exe == "":
 		mode = ModeDev
 	}
 	u := &Updater{src: github(), files: swapper{exe: exe}, current: current, mode: mode, restart: restart}

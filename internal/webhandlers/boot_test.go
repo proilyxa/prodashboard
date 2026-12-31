@@ -37,6 +37,12 @@ func TestBoot_EmbedsIntoPageSafely(t *testing.T) {
 	require.Equal(t, snap.Host.OS, got.Snapshot.Host.OS)
 }
 
+func TestBoot_Version(t *testing.T) {
+	api := NewAPI(fakeSource{}, &fakeHist{})
+	api.SetAbout(About{Version: "v1.2.3"})
+	require.Equal(t, "v1.2.3", api.Boot(time.Now()).Version)
+}
+
 type fakeCoreTypes []string
 
 func (f fakeCoreTypes) CoreTypes() []string { return f }

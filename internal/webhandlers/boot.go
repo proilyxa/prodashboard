@@ -10,6 +10,7 @@ import (
 )
 
 type Boot struct {
+	Version  string             `json:"version"`
 	Settings *settings.Settings `json:"settings"`
 	Snapshot *metrics.Snapshot  `json:"snapshot"`
 	Energy   *BootEnergy        `json:"energy"`
@@ -30,7 +31,7 @@ type BootEnergy struct {
 }
 
 func (a *API) Boot(now time.Time) Boot {
-	var b Boot
+	b := Boot{Version: a.about.Version}
 	if a.settings != nil {
 		s := a.settings.Get()
 		b.Settings = &s

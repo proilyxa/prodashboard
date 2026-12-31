@@ -3425,6 +3425,7 @@ function bootData() {
 }
 
 function applyBoot(boot) {
+  $("#version").textContent = boot.version || "";
   if (boot.settings) {
     applyUITimezone(boot.settings.timezone);
     applyCardPrefs(boot.settings.gpu_cards);
