@@ -2941,25 +2941,42 @@ const NO_BUILD_TEXT = "older than v1.1.0";
 let agentLatest = "";
 let agentCheckError = "";
 
+function setAgentLatest(release) {
+  if (!release) return;
+  agentLatest = release.version;
+  syncGPUSettings();
+}
+
+function releaseParts(v) {
+  const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(v || "");
+  return m && m.slice(1).map(Number);
+}
+
 function newerRelease(candidate, current) {
-  const parse = (v) => (/^v(\d+)\.(\d+)\.(\d+)$/.exec(v || "") || []).slice(1).map(Number);
-  const a = parse(candidate), b = parse(current);
+  const a = releaseParts(candidate), b = releaseParts(current);
+  if (!a || !b) return false;
   const i = a.findIndex((n, k) => n !== b[k]);
-  return b.length === 3 && i >= 0 && a[i] > b[i];
+  return i >= 0 && a[i] > b[i];
 }
 
 function agentBehind(a, latest) {
-  return !!a && a.state === "online" && (!!a.outdated || newerRelease(latest, a.build));
+  if (!a || a.state !== "online") return false;
+  return releaseParts(latest) && releaseParts(a.build) ? newerRelease(latest, a.build) : !!a.outdated;
+}
+
+function agentBuildText(a) {
+  return a.build || (a.outdated ? NO_BUILD_TEXT : "unknown version");
 }
 
 function agentCheckNote(agents, latest) {
   const online = agents.filter((a) => a.state === "online");
   const behind = online.filter((a) => agentBehind(a, latest)).length;
+  const unknown = online.filter((a) => !agentBehind(a, latest) && !releaseParts(a.build)).length;
   const off = agents.length - online.length;
-  const main = !online.length ? `The latest release is ${latest}`
+  const main = !online.length || unknown && !behind ? `The latest release is ${latest}`
     : behind ? `The latest release is ${latest}: ${behind} of ${online.length} connected agents ${behind === 1 ? "is" : "are"} older`
     : `Every connected agent has the latest release, ${latest}`;
-  return main + (off ? `. ${off} offline, not checked` : "");
+  return main + (unknown ? `. ${unknown} with an unknown version` : "") + (off ? `. ${off} offline, not checked` : "");
 }
 
 async function checkAgents() {
@@ -2970,7 +2987,7 @@ async function checkAgents() {
   try {
     const res = await fetch("/api/update/check", { method: "POST", headers: { "X-Requested-With": "fetch" } });
     const body = await res.json().catch(() => null);
-    if (res.ok && body && body.latest) agentLatest = body.latest.version;
+    if (res.ok && body && body.latest) setAgentLatest(body.latest);
     else agentCheckError = "Check failed: " + ((body && body.error) || "the server refused the request");
   } catch (_) {
     agentCheckError = "No connection to the server";
@@ -2981,12 +2998,16 @@ async function checkAgents() {
 }
 
 function agentUpdateView(a, request, now, latest) {
-  if (!agentBehind(a, latest)) return { note: "", button: "" };
+  if (!a || a.state !== "online") return { note: "", button: "" };
+  const updating = { note: "updating, the card will be back in a moment", button: "busy" };
+  const failed = a.update === "failed" ? `update failed: ${a.update_error || "see the agent log"}` : "";
+  if (a.update === "busy") return updating;
+  if (!agentBehind(a, latest)) return { note: failed || (a.outdated ? "its new version is not released yet" : ""), button: "" };
   const recent = request && now - request.at < AGENT_UPDATE_WAIT_MS ? request : null;
-  if (a.update === "busy" || recent && !recent.error) return { note: "updating, the card will be back in a moment", button: "busy" };
+  if (recent && !recent.error) return updating;
   if (a.update !== "ready" && a.update !== "failed") return { note: "install the new version by hand", button: "" };
   if (recent) return { note: recent.error, button: "ready" };
-  if (a.update === "failed") return { note: `update failed: ${a.update_error || "see the agent log"}`, button: "ready" };
+  if (failed) return { note: failed, button: "ready" };
   return { note: `${latest || "new agent version"} available`, button: "ready" };
 }
 
@@ -3137,7 +3158,7 @@ function syncGPUSettings() {
     btn.disabled = upd.button === "busy";
     r.querySelector(".state-dot").dataset.state = a ? a.state : "";
     setText(r.querySelector(".agent-state"), !a ? "Polled after saving"
-      : a.state === "online" ? [`Online, ${a.cards} card${a.cards === 1 ? "" : "s"}`, a.build || NO_BUILD_TEXT, upd.note].filter(Boolean).join(" · ")
+      : a.state === "online" ? [`Online, ${a.cards} card${a.cards === 1 ? "" : "s"}`, agentBuildText(a), upd.note].filter(Boolean).join(" · ")
       : a.state === "offline" ? `Offline: ${a.error || "no response"}${seen}` : "Connecting…");
   });
   $("#agent-check").hidden = !agents.length;
@@ -3462,6 +3483,7 @@ function initSettings() {
       row.querySelector(".card-remove").focus();
     } else removeCard(row, btn.dataset.into);
   });
+  $("#agent-list").addEventListener("input", syncGPUSettings);
   $("#agent-list").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;

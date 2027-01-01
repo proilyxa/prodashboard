@@ -116,7 +116,8 @@ The agent reports its version in the `X-GPU-Agent` header. The dashboard marks a
 one in Settings → GPUs and warns about it on the Health tab. Older agents keep working.
 
 An outdated agent of version 5 or later gets an **Update** button there. **Check for updates** on the
-same page asks GitHub for the latest release and offers it to every agent that lacks it. The agent downloads the latest
+same page asks GitHub for the latest release and offers it to every agent that lacks it (dashboard
+v1.2.0 or later: update the dashboard first). The agent downloads the latest
 release from GitHub, checks it against the checksums, replaces its own file and restarts; settings and
 autostart stay. If the new version does not start, the previous one comes back (an agent started by hand
 on Linux does it on its next start). The VM needs internet access, and the agent needs write access to

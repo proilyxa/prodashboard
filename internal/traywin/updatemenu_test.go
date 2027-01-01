@@ -33,3 +33,12 @@ func TestUpdateItem(t *testing.T) {
 	_, enabled := updateItem(update.State{Mode: update.ModeDev}, notChecked)
 	require.False(t, enabled)
 }
+
+func TestUpdateFromTheDashboardReplacesTheLastCheck(t *testing.T) {
+	failed := update.State{Error: "checksum mismatch"}
+	require.Equal(t, notChecked, phaseAfter(update.State{Busy: true}, checked, ""))
+	require.Equal(t, notChecked, phaseAfter(failed, checked, ""))
+	require.Equal(t, checked, phaseAfter(failed, checked, failed.Error), "a check after the failure stays")
+	require.Equal(t, checking, phaseAfter(failed, checking, ""))
+	require.Equal(t, checked, phaseAfter(update.State{}, checked, ""))
+}

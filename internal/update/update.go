@@ -176,7 +176,14 @@ func (u *Updater) Start() error {
 }
 
 // Upgrade is Check and Start in one step, for a program without a page of its own.
-func (u *Updater) Upgrade(ctx context.Context) error {
+func (u *Updater) Upgrade(ctx context.Context) error { return u.startUpgrade(ctx, u.src.latest) }
+
+// UpgradeTo installs the release that the last check found and the user has seen.
+func (u *Updater) UpgradeTo(ctx context.Context, rel Release) error {
+	return u.startUpgrade(ctx, func(context.Context) (Release, error) { return rel, nil })
+}
+
+func (u *Updater) startUpgrade(ctx context.Context, find func(context.Context) (Release, error)) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	switch {
@@ -187,7 +194,7 @@ func (u *Updater) Upgrade(ctx context.Context) error {
 	}
 	u.state.Busy, u.state.Error = true, ""
 	u.upgrading.Go(func() {
-		rel, err := u.upgrade(ctx)
+		rel, err := u.upgrade(ctx, find)
 		if err != nil {
 			log.Printf("update: %v", err)
 			u.finish(err)
@@ -202,8 +209,8 @@ func (u *Updater) Upgrade(ctx context.Context) error {
 // Wait must come before the program exits, or it may leave while its own file is being replaced.
 func (u *Updater) Wait() { u.upgrading.Wait() }
 
-func (u *Updater) upgrade(ctx context.Context) (Release, error) {
-	rel, err := u.src.latest(ctx)
+func (u *Updater) upgrade(ctx context.Context, find func(context.Context) (Release, error)) (Release, error) {
+	rel, err := find(ctx)
 	if err != nil {
 		return rel, err
 	}

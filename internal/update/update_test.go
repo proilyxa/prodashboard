@@ -340,3 +340,15 @@ func TestRunningCopyIsNotRolledBack(t *testing.T) {
 	require.ErrorContains(t, RelaunchUpdated(exe), "a copy of it is running")
 	require.Equal(t, body, content(t, exe))
 }
+
+func TestUpgradeToInstallsTheSeenRelease(t *testing.T) {
+	gh := &fakeGitHub{tag: "v1.1.0", binary: program("v1.1.0")}
+	u, exe := newUpdater(t, gh, "v1.0.0")
+	u.restart = func() {}
+	seen := *u.State().Latest
+	gh.tag = "v1.2.0"
+	require.NoError(t, u.UpgradeTo(context.Background(), seen))
+	u.Wait()
+	require.Empty(t, u.State().Error)
+	require.Equal(t, program("v1.1.0"), content(t, exe))
+}

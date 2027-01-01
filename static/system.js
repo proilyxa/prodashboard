@@ -85,6 +85,7 @@
   function renderUpdate(state) {
     update = state;
     const latest = state.latest;
+    setAgentLatest(latest);
     const fresh = state.available && latest;
     document.documentElement.toggleAttribute("data-update", !!fresh);
     const notes = fresh ? ` · <a href="${escapeHTML(latest.url)}" target="_blank" rel="noopener">What's new</a>` : "";

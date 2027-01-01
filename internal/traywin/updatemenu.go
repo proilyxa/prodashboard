@@ -11,6 +11,14 @@ const (
 	checkFailed
 )
 
+// An update started from the dashboard makes the last check in the tray outdated.
+func phaseAfter(s update.State, phase checkPhase, seenError string) checkPhase {
+	if phase != checking && (s.Busy || s.Error != "" && s.Error != seenError) {
+		return notChecked
+	}
+	return phase
+}
+
 func updateItem(s update.State, phase checkPhase) (title string, enabled bool) {
 	switch {
 	case s.Mode != update.ModeNative:

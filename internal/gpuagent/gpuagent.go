@@ -43,7 +43,7 @@ func (a *Agent) UpdateState() update.State { return a.upd.State() }
 
 func (a *Agent) CheckUpdate() error { return a.upd.Check(a.ctx) }
 
-func (a *Agent) Upgrade() error { return a.upd.Upgrade(a.ctx) }
+func (a *Agent) UpgradeTo(rel update.Release) error { return a.upd.UpgradeTo(a.ctx, rel) }
 
 func (a *Agent) Run() (restart bool, err error) {
 	defer a.stop()

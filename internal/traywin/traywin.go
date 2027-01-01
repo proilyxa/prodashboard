@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -52,6 +53,7 @@ func runTray(version, exe string) (restart bool) {
 	defer cancel()
 	agent := gpuagent.New(ctx, version, exe, false)
 	failed, done := make(chan error, 1), make(chan struct{})
+	var userQuit atomic.Bool
 	go func() {
 		defer close(done)
 		var err error
@@ -61,10 +63,10 @@ func runTray(version, exe string) (restart bool) {
 		}
 		systray.Quit()
 	}()
-	systray.Run(func() { onReady(version, agent, failed) }, func() {})
+	systray.Run(func() { onReady(version, agent, failed, func() { userQuit.Store(true); systray.Quit() }) }, func() {})
 	cancel()
 	<-done
-	return restart
+	return restart && !userQuit.Load()
 }
 
 func setupLogFile() {
@@ -80,7 +82,7 @@ func setupLogFile() {
 	log.SetOutput(f)
 }
 
-func onReady(version string, agent *gpuagent.Agent, stopped <-chan error) {
+func onReady(version string, agent *gpuagent.Agent, stopped <-chan error, exit func()) {
 	systray.SetIcon(iconICO)
 	systray.SetTitle("GPU agent")
 	systray.SetTooltip("ProDashboard GPU agent")
@@ -100,11 +102,13 @@ func onReady(version string, agent *gpuagent.Agent, stopped <-chan error) {
 		// The change may wait for a UAC prompt, and Quit must keep working meanwhile.
 		changed := make(chan bool, 1)
 		phase, checkDone := notChecked, make(chan error, 1)
-		shown := ""
+		shown, seenError := "", ""
 		refresh := time.NewTicker(updateRefresh)
 		defer refresh.Stop()
 		for {
-			if title, enabled := updateItem(agent.UpdateState(), phase); title != shown {
+			state := agent.UpdateState()
+			phase, seenError = phaseAfter(state, phase, seenError), state.Error
+			if title, enabled := updateItem(state, phase); title != shown {
 				shown = title
 				updates.SetTitle(title)
 				if enabled {
@@ -116,9 +120,9 @@ func onReady(version string, agent *gpuagent.Agent, stopped <-chan error) {
 			select {
 			case <-refresh.C:
 			case <-updates.ClickedCh:
-				if phase == checked && agent.UpdateState().Available {
+				if phase == checked && state.Available {
 					phase = notChecked
-					if err := agent.Upgrade(); err != nil {
+					if err := agent.UpgradeTo(*state.Latest); err != nil {
 						log.Printf("update: %v", err)
 					}
 					continue
@@ -150,7 +154,7 @@ func onReady(version string, agent *gpuagent.Agent, stopped <-chan error) {
 			case <-logItem.ClickedCh:
 				openFile(logPath())
 			case <-quit.ClickedCh:
-				systray.Quit()
+				exit()
 				return
 			}
 		}
