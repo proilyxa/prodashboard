@@ -33,6 +33,9 @@ Download the binary for the VM from the
    the log.
 3. A **tray icon** (graphics card) appears and the agent starts on `:9101`.
    Right-click it:
+   - **Check for updates** — looks for a new release on GitHub. Open the menu again to see the
+     answer: when there is one, the same item installs it and restarts the agent. The agent never
+     checks by itself.
    - **Run at startup** — checkbox; autostart on login (a Scheduled Task named
      `ProDashboardGPUAgent`). Windows asks for admin rights (UAC) only to remove an
      old task that was created by an elevated agent; the checkbox shows what is

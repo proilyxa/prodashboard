@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const AgentVersion = 5
+const AgentVersion = 6
 
 const agentVersionHeader = "X-GPU-Agent"
 

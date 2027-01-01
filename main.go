@@ -131,7 +131,7 @@ func serveAgent() {
 			exe = ""
 		}
 		var err error
-		if restart, err = gpuagent.Run(context.Background(), buildVersion(), exe, inDocker()); err != nil {
+		if restart, err = gpuagent.New(context.Background(), buildVersion(), exe, inDocker()).Run(); err != nil {
 			log.Fatal(err)
 		}
 	}

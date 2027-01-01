@@ -50,17 +50,18 @@ func Run(version string) {
 func runTray(version, exe string) (restart bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	agent := gpuagent.New(ctx, version, exe, false)
 	failed, done := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(done)
 		var err error
-		if restart, err = gpuagent.Run(ctx, version, exe, false); err != nil {
+		if restart, err = agent.Run(); err != nil {
 			failed <- err
 			return
 		}
 		systray.Quit()
 	}()
-	systray.Run(func() { onReady(failed) }, func() {})
+	systray.Run(func() { onReady(version, agent, failed) }, func() {})
 	cancel()
 	<-done
 	return restart
@@ -79,13 +80,15 @@ func setupLogFile() {
 	log.SetOutput(f)
 }
 
-func onReady(stopped <-chan error) {
+func onReady(version string, agent *gpuagent.Agent, stopped <-chan error) {
 	systray.SetIcon(iconICO)
 	systray.SetTitle("GPU agent")
 	systray.SetTooltip("ProDashboard GPU agent")
 
 	status := systray.AddMenuItem("GPU agent: running", "")
 	status.Disable()
+	systray.AddMenuItem("Version "+version, "").Disable()
+	updates := systray.AddMenuItem("Check for updates", "Get the latest release from GitHub")
 	systray.AddSeparator()
 	auto := systray.AddMenuItemCheckbox("Run at startup", "Start automatically when you log in", schtasks.state() == taskPresent)
 	cfgItem := systray.AddMenuItem("Open config", "Edit gpu-agent.json — restart the agent to apply")
@@ -96,8 +99,38 @@ func onReady(stopped <-chan error) {
 	go func() {
 		// The change may wait for a UAC prompt, and Quit must keep working meanwhile.
 		changed := make(chan bool, 1)
+		phase, checkDone := notChecked, make(chan error, 1)
+		shown := ""
+		refresh := time.NewTicker(updateRefresh)
+		defer refresh.Stop()
 		for {
+			if title, enabled := updateItem(agent.UpdateState(), phase); title != shown {
+				shown = title
+				updates.SetTitle(title)
+				if enabled {
+					updates.Enable()
+				} else {
+					updates.Disable()
+				}
+			}
 			select {
+			case <-refresh.C:
+			case <-updates.ClickedCh:
+				if phase == checked && agent.UpdateState().Available {
+					phase = notChecked
+					if err := agent.Upgrade(); err != nil {
+						log.Printf("update: %v", err)
+					}
+					continue
+				}
+				phase = checking
+				go func() { checkDone <- agent.CheckUpdate() }()
+			case err := <-checkDone:
+				phase = checked
+				if err != nil {
+					log.Printf("update check: %v", err)
+					phase = checkFailed
+				}
 			case <-auto.ClickedCh:
 				auto.Disable()
 				go func(was bool) { changed <- toggleAutostart(was) }(auto.Checked())
@@ -111,6 +144,7 @@ func onReady(stopped <-chan error) {
 			case err := <-stopped:
 				log.Printf("gpu-agent server: %v", err)
 				status.SetTitle("GPU agent: stopped, see the log")
+				updates.Hide()
 			case <-cfgItem.ClickedCh:
 				openFile(gpu.ConfigPath())
 			case <-logItem.ClickedCh:
@@ -122,6 +156,9 @@ func onReady(stopped <-chan error) {
 		}
 	}()
 }
+
+// An update can also be started from the dashboard, so the item follows the state by itself.
+const updateRefresh = 2 * time.Second
 
 func logPath() string {
 	exe, err := os.Executable()
