@@ -34,20 +34,23 @@ var (
 )
 
 type State struct {
-	Mode      string    `json:"mode"`
-	Current   string    `json:"current"`
-	Latest    *Release  `json:"latest"`
-	Available bool      `json:"available"`
-	Busy      bool      `json:"busy"`
-	Progress  Progress  `json:"progress,omitzero"`
-	Error     string    `json:"error,omitempty"`
-	CheckedAt time.Time `json:"checked_at,omitzero"`
+	Mode       string    `json:"mode"`
+	Current    string    `json:"current"`
+	Latest     *Release  `json:"latest"`
+	Available  bool      `json:"available"`
+	Busy       bool      `json:"busy"`
+	Progress   Progress  `json:"progress,omitzero"`
+	Confirming bool      `json:"confirming,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at,omitzero"`
+	Failures   int       `json:"-"`
 }
 
 type Progress struct {
-	Step  string `json:"step"`
-	Done  int64  `json:"done,omitempty"`
-	Total int64  `json:"total,omitempty"`
+	Step    string `json:"step"`
+	Version string `json:"version"`
+	Done    int64  `json:"done,omitempty"`
+	Total   int64  `json:"total,omitempty"`
 }
 
 type Updater struct {
@@ -77,6 +80,7 @@ func New(current, exe string, docker bool, restart func()) *Updater {
 	u.state = State{Mode: mode, Current: current}
 	if mode == ModeNative {
 		u.state.Error = u.files.lastFailure(current)
+		u.state.Confirming = u.files.unconfirmed(current)
 	}
 	return u
 }
@@ -126,6 +130,9 @@ func (u *Updater) Confirm() {
 	if err := u.files.confirm(u.current); err != nil {
 		log.Printf("confirm %s: %v", u.current, err)
 	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.state.Confirming = false
 }
 
 func (u *Updater) Run(ctx context.Context, enabled func() bool) {
@@ -217,7 +224,7 @@ func (u *Updater) startUpgrade(ctx context.Context, find func(context.Context) (
 
 func (u *Updater) restarting(rel Release) {
 	log.Printf("updated to %s, restarting", rel.Version)
-	u.progress(Progress{Step: StepRestart})
+	u.progress(Progress{Step: StepRestart, Version: rel.Version})
 	u.restart()
 }
 
@@ -263,6 +270,7 @@ func (u *Updater) begin() (Release, error) {
 		return Release{}, errors.New("already up to date")
 	}
 	u.state.Busy, u.state.Error = true, ""
+	u.state.Progress = Progress{Step: StepDownload, Version: u.state.Latest.Version}
 	return *u.state.Latest, nil
 }
 
@@ -272,6 +280,7 @@ func (u *Updater) finish(err error) {
 	u.state.Busy, u.state.Progress = false, Progress{}
 	if err != nil {
 		u.state.Error = err.Error()
+		u.state.Failures++
 	}
 }
 
@@ -285,14 +294,14 @@ func (u *Updater) install(ctx context.Context, rel Release) error {
 		return err
 	}
 	defer os.Remove(u.files.fresh())
-	u.progress(Progress{Step: StepDownload})
+	u.progress(Progress{Step: StepDownload, Version: rel.Version})
 	err = u.src.download(ctx, rel.Version, u.files.fresh(), func(done, total int64) {
-		u.progress(Progress{Step: StepDownload, Done: done, Total: total})
+		u.progress(Progress{Step: StepDownload, Version: rel.Version, Done: done, Total: total})
 	})
 	if err != nil {
 		return err
 	}
-	u.progress(Progress{Step: StepInstall})
+	u.progress(Progress{Step: StepInstall, Version: rel.Version})
 	return u.files.swap(ctx, u.current, rel.Version)
 }
 

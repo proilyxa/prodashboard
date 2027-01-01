@@ -35,10 +35,23 @@ func TestUpdateItem(t *testing.T) {
 }
 
 func TestUpdateFromTheDashboardReplacesTheLastCheck(t *testing.T) {
-	failed := update.State{Error: "checksum mismatch"}
-	require.Equal(t, notChecked, phaseAfter(update.State{Busy: true}, checked, ""))
-	require.Equal(t, notChecked, phaseAfter(failed, checked, ""))
-	require.Equal(t, checked, phaseAfter(failed, checked, failed.Error), "a check after the failure stays")
-	require.Equal(t, checking, phaseAfter(failed, checking, ""))
-	require.Equal(t, checked, phaseAfter(update.State{}, checked, ""))
+	failed := update.State{Mode: update.ModeNative, Error: "checksum mismatch", Failures: 2}
+	for _, tc := range []struct {
+		name  string
+		state update.State
+		phase checkPhase
+		seen  int
+		want  checkPhase
+		next  int
+	}{
+		{"an update is running", update.State{Busy: true}, checked, 0, notChecked, 0},
+		{"the same error again", failed, checked, 1, notChecked, 2},
+		{"a check after the failure", failed, checked, 2, checked, 2},
+		{"a failure during a check waits", failed, checking, 1, checking, 1},
+		{"nothing happened", update.State{}, checked, 0, checked, 0},
+	} {
+		phase, seen := phaseAfter(tc.state, tc.phase, tc.seen)
+		require.Equal(t, tc.want, phase, tc.name)
+		require.Equal(t, tc.next, seen, tc.name)
+	}
 }

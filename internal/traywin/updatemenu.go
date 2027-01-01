@@ -12,11 +12,15 @@ const (
 )
 
 // An update started from the dashboard makes the last check in the tray outdated.
-func phaseAfter(s update.State, phase checkPhase, seenError string) checkPhase {
-	if phase != checking && (s.Busy || s.Error != "" && s.Error != seenError) {
-		return notChecked
+// A failure during a check stays unseen until the check ends.
+func phaseAfter(s update.State, phase checkPhase, seenFailures int) (checkPhase, int) {
+	if phase == checking {
+		return phase, seenFailures
 	}
-	return phase
+	if s.Busy || s.Failures != seenFailures {
+		phase = notChecked
+	}
+	return phase, s.Failures
 }
 
 func updateItem(s update.State, phase checkPhase) (title string, enabled bool) {

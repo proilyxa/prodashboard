@@ -102,12 +102,12 @@ func onReady(version string, agent *gpuagent.Agent, stopped <-chan error, exit f
 		// The change may wait for a UAC prompt, and Quit must keep working meanwhile.
 		changed := make(chan bool, 1)
 		phase, checkDone := notChecked, make(chan error, 1)
-		shown, seenError := "", ""
+		shown, seenFailures := "", 0
 		refresh := time.NewTicker(updateRefresh)
 		defer refresh.Stop()
 		for {
 			state := agent.UpdateState()
-			phase, seenError = phaseAfter(state, phase, seenError), state.Error
+			phase, seenFailures = phaseAfter(state, phase, seenFailures)
 			if title, enabled := updateItem(state, phase); title != shown {
 				shown = title
 				updates.SetTitle(title)

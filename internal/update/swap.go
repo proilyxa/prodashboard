@@ -50,7 +50,7 @@ func (s swapper) ready(ctx context.Context, current string) error {
 	if err := checkRuns(ctx, s.exe, current); err != nil {
 		return errors.New("the installed file is not the version that is running, restart ProDashboard first")
 	}
-	if p, ok := s.load(); ok && !p.Failed && p.To == current {
+	if s.unconfirmed(current) {
 		return fmt.Errorf("%s has not been confirmed yet, start it and try again in a minute", current)
 	}
 	return nil
@@ -127,8 +127,13 @@ func (s swapper) postpone(current string) error {
 	return s.save(p)
 }
 
+func (s swapper) unconfirmed(current string) bool {
+	p, ok := s.load()
+	return ok && !p.Failed && p.To == current
+}
+
 func (s swapper) confirm(current string) error {
-	if p, ok := s.load(); ok && !p.Failed && p.To == current {
+	if s.unconfirmed(current) {
 		return atomicfile.Remove(s.journal())
 	}
 	return nil

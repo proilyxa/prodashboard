@@ -52,7 +52,7 @@ test('a check offers any newer release to the agents that lack it', () => {
 test('the result of a check counts only connected agents', () => {
   const on = (build) => ({ state: 'online', build }), off = { state: 'offline', build: 'v1.0.0' };
   const note = (...agents) => context.agentCheckNote(agents, 'v1.2.0');
-  assert.match(note(on('v1.2.0')), /^Every connected agent has the latest release, v1\.2\.0$/);
+  assert.match(note(on('v1.2.0')), /^Every connected agent is up to date, the latest release is v1\.2\.0$/);
   assert.match(note(on('v1.1.0'), on('v1.2.0'), off), /1 of 2 connected agents is older\. 1 offline, not checked$/);
   assert.match(note(off), /^The latest release is v1\.2\.0\. 1 offline/);
 });

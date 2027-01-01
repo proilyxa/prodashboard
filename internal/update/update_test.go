@@ -368,7 +368,7 @@ func TestProgressIsReported(t *testing.T) {
 	u.restart = func() { last = u.State().Progress }
 	require.NoError(t, u.Upgrade(context.Background()))
 	u.Wait()
-	require.Equal(t, Progress{Step: StepRestart}, last)
+	require.Equal(t, Progress{Step: StepRestart, Version: "v1.1.0"}, last)
 }
 
 func TestProgressIsClearedAfterAFailure(t *testing.T) {
@@ -376,4 +376,16 @@ func TestProgressIsClearedAfterAFailure(t *testing.T) {
 	_, err := u.Install(context.Background())
 	require.Error(t, err)
 	require.Zero(t, u.State().Progress)
+	require.Equal(t, 1, u.State().Failures)
+}
+
+func TestNewVersionIsConfirmingUntilItSettles(t *testing.T) {
+	_, exe := installed(t)
+	next := New("v1.1.0", exe, false, nil)
+	next.mode = ModeNative
+	require.True(t, next.files.unconfirmed("v1.1.0"))
+	next.state.Confirming = true
+	next.Confirm()
+	require.False(t, next.State().Confirming)
+	require.False(t, next.files.unconfirmed("v1.1.0"))
 }

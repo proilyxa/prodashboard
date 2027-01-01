@@ -2975,7 +2975,7 @@ function agentCheckNote(agents, latest) {
   const off = agents.length - online.length;
   const main = !online.length || unknown && !behind ? `The latest release is ${latest}`
     : behind ? `The latest release is ${latest}: ${behind} of ${online.length} connected agents ${behind === 1 ? "is" : "are"} older`
-    : `Every connected agent has the latest release, ${latest}`;
+    : `Every connected agent is up to date, the latest release is ${latest}`;
   return main + (unknown ? `. ${unknown} with an unknown version` : "") + (off ? `. ${off} offline, not checked` : "");
 }
 
