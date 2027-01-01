@@ -428,6 +428,11 @@ html[data-settings="power"] .settings-nav [data-panel="power"], html[data-settin
 .group-foot { padding: .75rem 1.1rem; }
 .group-foot .field-error { margin-top: .5rem; }
 #agent-check { margin-left: .4rem; }
+.progress { height: 6px; margin-top: .6rem; border-radius: 3px; background: var(--line); overflow: hidden; }
+.progress span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .3s linear; }
+.progress.waiting span { width: 30%; transition: none; animation: progress-wait 1.4s ease-in-out infinite; }
+@keyframes progress-wait { from { transform: translateX(-100%); } to { transform: translateX(333%); } }
+@media (prefers-reduced-motion: reduce) { .progress.waiting span { width: 100%; opacity: .45; animation: none; } }
 #agent-check-note:not(:empty) { margin-top: .6rem; }
 .group > :empty + .group-foot { border-top: none; }
 .watts-row { display: grid; grid-template-columns: minmax(5rem, 1fr) repeat(3, 6.5rem); gap: .6rem; align-items: center; padding: .6rem 1.1rem; }

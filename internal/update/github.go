@@ -53,7 +53,7 @@ func github() source {
 
 func assetName() string { return "prodashboard-" + runtime.GOOS + "-" + runtime.GOARCH + exeSuffix }
 
-func (s source) get(ctx context.Context, url string) (io.ReadCloser, error) {
+func (s source) get(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func (s source) get(ctx context.Context, url string) (io.ReadCloser, error) {
 		}
 		return nil, fmt.Errorf("GitHub answered %s", res.Status)
 	}
-	return res.Body, nil
+	return res, nil
 }
 
 // The page redirects to the latest release. The API would answer too, but only 60 times an hour for
@@ -106,12 +106,12 @@ func (s source) latest(ctx context.Context) (Release, error) {
 func (s source) checksum(ctx context.Context, version, asset string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	body, err := s.get(ctx, s.downloads+version+"/"+checksumsFile)
+	res, err := s.get(ctx, s.downloads+version+"/"+checksumsFile)
 	if err != nil {
 		return "", fmt.Errorf("checksums: %w", err)
 	}
-	defer body.Close()
-	sc := bufio.NewScanner(io.LimitReader(body, maxMeta))
+	defer res.Body.Close()
+	sc := bufio.NewScanner(io.LimitReader(res.Body, maxMeta))
 	for sc.Scan() {
 		if f := strings.Fields(sc.Text()); len(f) == 2 && strings.TrimPrefix(f[1], "*") == asset {
 			return strings.ToLower(f[0]), nil
@@ -123,25 +123,36 @@ func (s source) checksum(ctx context.Context, version, asset string) (string, er
 	return "", fmt.Errorf("the release has no %s", asset)
 }
 
-func (s source) download(ctx context.Context, version, dst string) error {
+type counter struct {
+	done, total int64
+	report      func(done, total int64)
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	c.done += int64(len(p))
+	c.report(c.done, c.total)
+	return len(p), nil
+}
+
+func (s source) download(ctx context.Context, version, dst string, report func(done, total int64)) error {
 	want, err := s.checksum(ctx, version, assetName())
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	body, err := s.get(ctx, s.downloads+version+"/"+assetName())
+	res, err := s.get(ctx, s.downloads+version+"/"+assetName())
 	if err != nil {
 		return err
 	}
-	defer body.Close()
+	defer res.Body.Close()
 	_ = os.Remove(dst)
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o755)
 	if err != nil {
 		return err
 	}
 	sum := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(body, maxBinary+1))
+	n, err := io.Copy(io.MultiWriter(f, sum, &counter{total: max(res.ContentLength, 0), report: report}), io.LimitReader(res.Body, maxBinary+1))
 	if err == nil {
 		err = f.Sync()
 	}

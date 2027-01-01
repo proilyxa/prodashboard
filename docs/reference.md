@@ -31,7 +31,8 @@ A relative `DB_PATH` in `.env` is counted from the folder of that file.
 
 - Once a day the server asks GitHub for the latest release. Turn it off in **Settings → About**.
 - **Update** downloads the release file, compares it with `checksums.txt`, checks that it starts, replaces
-  the program and restarts it. The previous version stays next to it as `prodashboard.old`.
+  the program and restarts it. The previous version stays next to it as `prodashboard.old`. The page shows
+  each step, and the progress survives a reload.
 - If the new version does not start, the previous one comes back by itself. Without a service, start the
   program once more for that.
 - The same from a terminal: `sudo /opt/prodashboard/prodashboard update`.

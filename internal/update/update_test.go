@@ -352,3 +352,28 @@ func TestUpgradeToInstallsTheSeenRelease(t *testing.T) {
 	require.Empty(t, u.State().Error)
 	require.Equal(t, program("v1.1.0"), content(t, exe))
 }
+
+func TestProgressIsReported(t *testing.T) {
+	u, _ := newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: program("v1.1.0")}, "v1.0.0")
+	var seen []int64
+	size := int64(len(program("v1.1.0")))
+	require.NoError(t, u.src.download(context.Background(), "v1.1.0", u.files.fresh(), func(done, total int64) {
+		require.Equal(t, size, total)
+		seen = append(seen, done)
+	}))
+	require.NotEmpty(t, seen)
+	require.Equal(t, size, seen[len(seen)-1])
+
+	var last Progress
+	u.restart = func() { last = u.State().Progress }
+	require.NoError(t, u.Upgrade(context.Background()))
+	u.Wait()
+	require.Equal(t, Progress{Step: StepRestart}, last)
+}
+
+func TestProgressIsClearedAfterAFailure(t *testing.T) {
+	u, _ := newUpdater(t, &fakeGitHub{tag: "v1.1.0", binary: program("v1.1.0"), checksum: "0"}, "v1.0.0")
+	_, err := u.Install(context.Background())
+	require.Error(t, err)
+	require.Zero(t, u.State().Progress)
+}

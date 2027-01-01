@@ -79,7 +79,11 @@
 
   async function loadUpdate() {
     if (updating) return;
-    try { renderUpdate(await call("/api/update")); } catch (_) {}
+    let state;
+    try { state = await call("/api/update"); } catch (_) { return; }
+    if (updating) return;
+    renderUpdate(state);
+    if (state.busy) followUpdate(async () => {});
   }
 
   function renderUpdate(state) {
@@ -102,6 +106,8 @@
     } else if (latest) {
       title = "You have the latest version";
       hint = "Checked " + escapeHTML(fmtDateTime(state.checked_at));
+    } else if (justUpdated(state.current)) {
+      title = `Updated to ${state.current}`;
     }
     $("#update-title").innerHTML = escapeHTML(title) + notes;
     $("#update-hint").innerHTML = hint;
@@ -119,35 +125,74 @@
     btn.textContent = "Check now";
   }
 
-  async function installUpdate() {
+  function updateProgressView(state, version, lastStep) {
+    const p = state ? state.progress || {} : {};
+    if (!state && lastStep === "download") return { text: "No connection to the server, still trying", percent: null };
+    if (!state || p.step === "restart") return { text: "Step 3 of 3 · Restarting, the page will reload by itself", percent: null };
+    if (p.step === "install") return { text: `Step 2 of 3 · Checking and installing ${version}`, percent: null };
+    const size = p.done ? " · " + fmtBytes(p.done) + (p.total ? " of " + fmtBytes(p.total) : "") : "";
+    return { text: `Step 1 of 3 · Downloading ${version}${size}`, percent: p.total ? Math.floor(p.done / p.total * 100) : null };
+  }
+
+  function showProgress(view) {
+    const bar = $("#update-progress");
+    bar.hidden = !view;
+    if (!view) return;
+    const known = view.percent !== null;
+    bar.classList.toggle("waiting", !known);
+    bar.firstElementChild.style.width = known ? view.percent + "%" : "";
+    if (known) bar.setAttribute("aria-valuenow", view.percent);
+    else bar.removeAttribute("aria-valuenow");
+    $("#update-hint").textContent = view.text;
+  }
+
+  function installUpdate() {
+    return followUpdate(() => call("/api/update", POST));
+  }
+
+  async function followUpdate(start) {
+    if (updating) return;
     const from = update.current;
-    const btn = $("#update-install");
-    updating = btn.disabled = true;
+    const version = update.latest ? update.latest.version : "the new version";
+    updating = true;
+    $("#update-install").disabled = $("#update-check").disabled = true;
     $("#update-error").textContent = "";
-    const show = (text) => { $("#update-hint").textContent = text; };
-    show("Downloading…");
+    $("#update-title").textContent = `Updating ${from} to ${version}`;
+    showProgress(updateProgressView({}, version));
     let failure = "";
     try {
-      await call("/api/update", POST);
-      failure = await waitForUpdate(from, show);
+      await start();
+      failure = await waitForUpdate(from, version);
     } catch (err) {
       failure = err.message;
     }
-    updating = btn.disabled = false;
     if (!failure) { location.reload(); return; }
+    updating = false;
+    $("#update-install").disabled = $("#update-check").disabled = false;
+    showProgress(null);
     await loadUpdate();
     $("#update-error").textContent = failure;
   }
 
-  async function waitForUpdate(from, show) {
+  async function waitForUpdate(from, version) {
+    let step = "";
     for (const deadline = Date.now() + 12 * 60e3; Date.now() < deadline;) {
-      await new Promise((done) => setTimeout(done, 1000));
-      let state;
-      try { state = await call("/api/update"); } catch (_) { show("Restarting…"); continue; }
-      if (state.current !== from) return "";
-      if (state.error && !state.busy) return state.error;
+      await new Promise((done) => setTimeout(done, 400));
+      let state = null;
+      try { state = await call("/api/update"); } catch (_) {}
+      if (state && state.current !== from) {
+        try { sessionStorage.setItem("updated", state.current); } catch (_) {}
+        return "";
+      }
+      if (state && !state.busy) return state.error || "The update did not finish. Try again";
+      if (state && state.progress) step = state.progress.step;
+      showProgress(updateProgressView(state, version, step));
     }
     return "The server does not answer. Check its log";
+  }
+
+  function justUpdated(current) {
+    try { return sessionStorage.getItem("updated") === current; } catch (_) { return false; }
   }
 
   function openPanel() {

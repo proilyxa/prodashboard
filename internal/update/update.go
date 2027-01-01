@@ -18,6 +18,10 @@ const (
 	ModeDocker = "docker"
 	ModeDev    = "dev"
 
+	StepDownload = "download"
+	StepInstall  = "install"
+	StepRestart  = "restart"
+
 	firstCheck = time.Minute
 	checkEvery = 24 * time.Hour
 	retryEvery = time.Hour
@@ -35,8 +39,15 @@ type State struct {
 	Latest    *Release  `json:"latest"`
 	Available bool      `json:"available"`
 	Busy      bool      `json:"busy"`
+	Progress  Progress  `json:"progress,omitzero"`
 	Error     string    `json:"error,omitempty"`
 	CheckedAt time.Time `json:"checked_at,omitzero"`
+}
+
+type Progress struct {
+	Step  string `json:"step"`
+	Done  int64  `json:"done,omitempty"`
+	Total int64  `json:"total,omitempty"`
 }
 
 type Updater struct {
@@ -169,8 +180,7 @@ func (u *Updater) Start() error {
 			u.finish(err)
 			return
 		}
-		log.Printf("updated to %s, restarting", rel.Version)
-		u.restart()
+		u.restarting(rel)
 	}()
 	return nil
 }
@@ -200,10 +210,21 @@ func (u *Updater) startUpgrade(ctx context.Context, find func(context.Context) (
 			u.finish(err)
 			return
 		}
-		log.Printf("updated to %s, restarting", rel.Version)
-		u.restart()
+		u.restarting(rel)
 	})
 	return nil
+}
+
+func (u *Updater) restarting(rel Release) {
+	log.Printf("updated to %s, restarting", rel.Version)
+	u.progress(Progress{Step: StepRestart})
+	u.restart()
+}
+
+func (u *Updater) progress(p Progress) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.state.Progress = p
 }
 
 // Wait must come before the program exits, or it may leave while its own file is being replaced.
@@ -248,7 +269,7 @@ func (u *Updater) begin() (Release, error) {
 func (u *Updater) finish(err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.state.Busy = false
+	u.state.Busy, u.state.Progress = false, Progress{}
 	if err != nil {
 		u.state.Error = err.Error()
 	}
@@ -264,9 +285,14 @@ func (u *Updater) install(ctx context.Context, rel Release) error {
 		return err
 	}
 	defer os.Remove(u.files.fresh())
-	if err := u.src.download(ctx, rel.Version, u.files.fresh()); err != nil {
+	u.progress(Progress{Step: StepDownload})
+	err = u.src.download(ctx, rel.Version, u.files.fresh(), func(done, total int64) {
+		u.progress(Progress{Step: StepDownload, Done: done, Total: total})
+	})
+	if err != nil {
 		return err
 	}
+	u.progress(Progress{Step: StepInstall})
 	return u.files.swap(ctx, u.current, rel.Version)
 }
 
