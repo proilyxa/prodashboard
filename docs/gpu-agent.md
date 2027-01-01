@@ -115,7 +115,8 @@ the real query of the card happens at most once per `poll_interval_seconds`.
 The agent reports its version in the `X-GPU-Agent` header. The dashboard marks an older
 one in Settings → GPUs and warns about it on the Health tab. Older agents keep working.
 
-An outdated agent of version 5 or later gets an **Update** button there. The agent downloads the latest
+An outdated agent of version 5 or later gets an **Update** button there. **Check for updates** on the
+same page asks GitHub for the latest release and offers it to every agent that lacks it. The agent downloads the latest
 release from GitHub, checks it against the checksums, replaces its own file and restarts; settings and
 autostart stay. If the new version does not start, the previous one comes back (an agent started by hand
 on Linux does it on its next start). The VM needs internet access, and the agent needs write access to

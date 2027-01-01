@@ -427,6 +427,8 @@ html[data-settings="power"] .settings-nav [data-panel="power"], html[data-settin
 .btn-danger { color: var(--red); }
 .group-foot { padding: .75rem 1.1rem; }
 .group-foot .field-error { margin-top: .5rem; }
+#agent-check { margin-left: .4rem; }
+#agent-check-note:not(:empty) { margin-top: .6rem; }
 .group > :empty + .group-foot { border-top: none; }
 .watts-row { display: grid; grid-template-columns: minmax(5rem, 1fr) repeat(3, 6.5rem); gap: .6rem; align-items: center; padding: .6rem 1.1rem; }
 .watts-row input { width: 100%; text-align: right; }
